@@ -35,8 +35,8 @@ def save_debug_images(scene, step: int, out_dir: str = "debug_images"):
     wrist_cam    = scene["wrist_camera"]
 
     for cam_name, cam in [("overhead", overhead_cam), ("wrist", wrist_cam)]:
-        # RGB：(num_envs, H, W, 4) → 取第 0 env，去掉 alpha
-        rgb = cam.data.output["rgb"][0, :, :, :3].cpu().numpy()  # (H, W, 3) RGB
+        # RGB：(num_envs, H, W, 3) → 取第 0 env
+        rgb = cam.data.output["rgb"][0].cpu().numpy()  # (H, W, 3) RGB
         cv2.imwrite(f"{out_dir}/{cam_name}_rgb_{step:04d}.png",
                     cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR))
 
@@ -56,31 +56,22 @@ def save_debug_images(scene, step: int, out_dir: str = "debug_images"):
 
 def compute_pointcloud(scene, cam_name: str = "overhead_camera") -> torch.Tensor:
     """
-    將 overhead camera 的深度圖轉成世界座標系點雲。
+    將 depth image 轉成相機座標系點雲。
+    Note: pos_w / quat_w_ros 在此版本 Isaac Lab 有 NaN 問題，
+          暫時使用相機座標系（不做世界座標轉換），視覺化仍有效。
     Returns:
-        points: (N, 3) torch.Tensor，世界座標系，已去除無效點
+        points: (N, 3) torch.Tensor，相機座標系，已去除無效點
     """
     cam = scene[cam_name]
+    K     = cam.data.intrinsic_matrices[0]                              # (3, 3)
+    depth = cam.data.output["distance_to_image_plane"][0, :, :, 0]     # (H, W)
 
-    # 相機內參 (3, 3)
-    K = cam.data.intrinsic_matrices[0]                              # (3, 3)
-
-    # 深度圖 (H, W)
-    depth = cam.data.output["distance_to_image_plane"][0, :, :, 0] # (H, W)
-
-    # 相機世界位置與方向（ROS convention: w, x, y, z）
-    pos  = cam.data.pos_w[0]       # (3,)
-    quat = cam.data.quat_w_ros[0]  # (4,) w, x, y, z
-
-    # 深度圖 → 世界座標點雲（Isaac Lab 內建，自動去除 nan/inf）
     points = create_pointcloud_from_depth(
         intrinsic_matrix=K,
         depth=depth,
-        position=pos,
-        orientation=quat,
+        # position / orientation 省略 → 輸出相機座標系點雲
         device=depth.device,
     )  # (N, 3)
-
     return points
 
 
@@ -109,16 +100,18 @@ def main():
             print(f"[INFO] overhead rgb: {rgb.shape}, depth: {dep.shape}")
             print(f"[INFO] wrist    rgb: {scene['wrist_camera'].data.output['rgb'].shape}")
 
+
         if args.save_images and step % 60 == 0:
             save_debug_images(scene, step)
 
-            # 點雲
+            # 點雲（step 0 可能是空的，RTX 暖機需要幾步）
             pts = compute_pointcloud(scene, "overhead_camera")
-            print(f"[step {step}] overhead 點雲: {pts.shape}, "
-                  f"Z range: [{pts[:, 2].min():.3f}, {pts[:, 2].max():.3f}] m")
-
-            # 存成 .npy 方便後續分析
-            np.save(f"debug_images/overhead_pcd_{step:04d}.npy", pts.cpu().numpy())
+            if pts.numel() == 0:
+                print(f"[step {step}] 點雲為空（RTX 暖機中，請稍候）")
+            else:
+                print(f"[step {step}] overhead 點雲: {pts.shape}, "
+                      f"Z range: [{pts[:, 2].min():.3f}, {pts[:, 2].max():.3f}] m")
+                np.save(f"debug_images/overhead_pcd_{step:04d}.npy", pts.cpu().numpy())
 
         step += 1
 
