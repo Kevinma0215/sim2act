@@ -23,23 +23,12 @@ simulation_app = app_launcher.app
 import torch
 import gymnasium as gym
 
-from isaaclab.assets.rigid_object.rigid_object_data import RigidObjectData
-
 import isaaclab_tasks  # noqa: F401
-from isaaclab_tasks.manager_based.manipulation.lift.lift_env_cfg import LiftEnvCfg
-from isaaclab_tasks.utils.parse_cfg import parse_env_cfg
 from controllers.pick_place_cube_sm import PickAndPlaceSm
 from envs.franka_pick_vla_env import FrankaPickVLAEnvCfg
 
 
 def main():
-    # # parse configuration
-    # env_cfg: LiftEnvCfg = parse_env_cfg(
-    #     "Isaac-Lift-Cube-Franka-IK-Abs-v0",
-    #     device=args_cli.device,
-    #     num_envs=args_cli.num_envs,
-    #     use_fabric=not args_cli.disable_fabric,
-    # )
 
     env_cfg = FrankaPickVLAEnvCfg()
     # if args_cli.num_envs is not None:            # None 時保留 cfg 預設值
@@ -48,8 +37,8 @@ def main():
     
     # create environment
     env = gym.make(
-            "Isaac-Lift-Cube-Franka-IK-Abs-v0", 
-            cfg=env_cfg
+        "Isaac-Lift-Cube-Franka-IK-Abs-v0", 
+        cfg=env_cfg
     )
     
     # reset environment at start
@@ -59,11 +48,7 @@ def main():
     actions = torch.zeros(env.unwrapped.action_space.shape, device=env.unwrapped.device)
     actions[:, 3] = 1.0
 
-    ee_frame          = env.unwrapped.scene["ee_frame"]
-
-    # desired object orientation (we only do position control of object)
-    desired_orientation = torch.zeros((env.unwrapped.num_envs, 4), device=env.unwrapped.device)
-    desired_orientation[:, 1] = 1.0
+    ee_frame = env.unwrapped.scene["ee_frame"]
 
     place_pos = torch.zeros((env.unwrapped.num_envs, 3), device=env.unwrapped.device)
     place_pos[:, 0] = 0.5   # 所有 env 的桌前方 0.5m
@@ -83,36 +68,16 @@ def main():
             obs, reward, terminated, truncated, info = env.step(actions)
             dones = terminated | truncated
 
-            # observations
-            # # -- end-effector frame
-            # ee_frame_sensor = env.unwrapped.scene["ee_frame"]
-            # tcp_rest_position = ee_frame_sensor.data.target_pos_w[..., 0, :].clone() - env.unwrapped.scene.env_origins
-            # tcp_rest_orientation = ee_frame_sensor.data.target_quat_w[..., 0, :].clone()
-
-            # # -- object frame
-            # object_data: RigidObjectData = env.unwrapped.scene["object"].data
-            # object_position = object_data.root_pos_w - env.unwrapped.scene.env_origins
-
-            # # -- target object frame
-            # desired_position = env.unwrapped.command_manager.get_command("object_pose")[..., :3]
-
             # ② 讀 sensor（step 後，env-local frame）
             tcp_pos    = ee_frame.data.target_pos_w[..., 0, :] - env.unwrapped.scene.env_origins
             tcp_quat   = ee_frame.data.target_quat_w[..., 0, :]
             object_pos = env.unwrapped.scene["object"].data.root_pos_w - env.unwrapped.scene.env_origins
 
-            # # advance state machine
-            # actions = pick_sm.compute(
-            #     torch.cat([tcp_rest_position, tcp_rest_orientation], dim=-1),
-            #     torch.cat([object_position, desired_orientation], dim=-1),
-            #     torch.cat([desired_position, desired_orientation], dim=-1),
-            # )
-
             # ③ SM 計算 actions
             actions = pick_sm.compute(
                 torch.cat([tcp_pos, tcp_quat], dim=-1),
-                torch.cat([object_pos, desired_orientation], dim=-1),
-                torch.cat([place_pos, desired_orientation], dim=-1),
+                object_pos,
+                place_pos,
             )
 
             # reset state machine
