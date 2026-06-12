@@ -253,6 +253,11 @@ class PickAndPlaceSm:
         self.offset[:, 2] = 0.1   # z axis offset 0.1
         self.offset[:, -1] = 1.0  # warp expects quaternion as (x, y, z, w)
 
+        # EE 固定朝向：垂直向下（wxyz: [0,1,0,0] = 繞 X 軸 180°）
+        # 整個 task 不變，由 SM 維護，呼叫方只需傳位置
+        self.desired_orientation = torch.zeros((num_envs, 4), device=device)
+        self.desired_orientation[:, 1] = 1.0   # wxyz, x=1
+
         self.place_pose   = torch.zeros((num_envs, 7), device=device)
         self.retreat_pose = torch.zeros((num_envs, 7), device=device)
         # retreat_pose：[x=0.5, y=0, z=0.4]，垂直向下（Warp xyzw 格式：[qx=1, qy=0, qz=0, qw=0]）
@@ -281,24 +286,28 @@ class PickAndPlaceSm:
         """(N,) bool，True = 該 env 的 episode 完成"""
         return self.sm_state == 9   # PickSmState.DONE
 
-    def compute(self, ee_pose: torch.Tensor, object_pose: torch.Tensor, place_pose: torch.Tensor) -> torch.Tensor:
+    def compute(self, ee_pose: torch.Tensor, object_pos: torch.Tensor, place_pos: torch.Tensor) -> torch.Tensor:
         """Compute the desired state of the robot's end-effector and the gripper.
 
         Args:
-            ee_pose:     (N, 7) end-effector pose，pos + wxyz
-            object_pose: (N, 7) 物件當前 pose，pos + wxyz
-            place_pose:  (N, 7) 放置目標 pose，pos + wxyz（由呼叫方決定，可靜態或動態）
+            ee_pose:    (N, 7) end-effector pose，pos + wxyz（真實 sensor 讀值）
+            object_pos: (N, 3) 物件當前位置，env-local frame
+            place_pos:  (N, 3) 放置目標位置，env-local frame（由呼叫方決定，可靜態或動態）
         """
+        # 補上 EE 固定朝向，組成完整 7D pose
+        object_pose     = torch.cat([object_pos, self.desired_orientation], dim=-1)
+        place_pose_full = torch.cat([place_pos,  self.desired_orientation], dim=-1)
+
         # 更新 SM 內部的 place_pose（wxyz → xyzw 轉換後寫入，warp view 自動同步）
-        self.place_pose[:] = place_pose[:, [0, 1, 2, 4, 5, 6, 3]]
+        self.place_pose[:] = place_pose_full[:, [0, 1, 2, 4, 5, 6, 3]]
 
         # 抬起目標：物件 x/y 保持不變，z 拉高到安全高度（SM 內部決定，不由外部傳入）
         lift_pose = object_pose.clone()
         lift_pose[:, 2] = self.lift_height
 
         # convert all transformations from (w, x, y, z) to (x, y, z, w)
-        ee_pose = ee_pose[:, [0, 1, 2, 4, 5, 6, 3]]
-        object_pose = object_pose[:, [0, 1, 2, 4, 5, 6, 3]]
+        ee_pose         = ee_pose[:, [0, 1, 2, 4, 5, 6, 3]]
+        object_pose     = object_pose[:, [0, 1, 2, 4, 5, 6, 3]]
         des_object_pose = lift_pose[:, [0, 1, 2, 4, 5, 6, 3]]
 
         # convert to warp
