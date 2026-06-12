@@ -1,0 +1,208 @@
+"""
+eval/vla_wrapper.py
+VLA model abstraction for Isaac Lab evaluation.
+
+Architecture:
+  VLAWrapper (ABC)
+    ├── DummyVLAWrapper   ← random actions (pipeline verification, ~0% success)
+    ├── OpenVLAWrapper    ← TODO: OpenVLA / Octo / π₀
+    └── ...
+
+Action space convention (Isaac Lab IK-Abs):
+  actions: (N, 8) float32
+    [:, 0:3]  EE target position  [x, y, z]  env-local frame, metres
+    [:, 3]    quaternion qw        (identity = 1.0)
+    [:, 4:7]  quaternion [qx, qy, qz]
+    [:, 7]    gripper command      +1.0 = open, -1.0 = close
+
+  Downward EE orientation (wxyz):  [qw=0, qx=1, qy=0, qz=0]
+  → actions[:, 3] = 0.0, actions[:, 4] = 1.0
+
+Observation convention (from obs_adapter.build_obs_dict):
+  obs: dict
+    "joint_pos":    (N, 9)            float32  absolute joint angles, rad
+    "joint_vel":    (N, 9)            float32  joint velocities, rad/s
+    "ee_pos":       (N, 3)            float32  EE position, env-local, metres
+    "ee_quat":      (N, 4)            float32  EE quaternion, wxyz
+    "object_pos":   (N, 3)            float32  object position, env-local, metres
+    "object_quat":  (N, 4)            float32  object quaternion, wxyz
+    "rgb_overhead": (N, 224, 224, 3)  uint8    overhead camera
+    "rgb_wrist":    (N, 224, 224, 3)  uint8    wrist camera
+    "task_lang":    str               language instruction
+"""
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+
+import torch
+
+
+class VLAWrapper(ABC):
+    """Abstract VLA policy interface. Subclass to wrap a real model."""
+
+    @abstractmethod
+    def predict_action(self, obs: dict) -> torch.Tensor:
+        """
+        Predict next action(s) given current observation.
+
+        Args:
+            obs: observation dict (see module docstring for full spec)
+
+        Returns:
+            actions: (N, 8) float32 in IK-Abs format
+        """
+        ...
+
+    def reset(self, env_ids: list[int] | None = None) -> None:
+        """
+        Called on episode reset. Override if your model has recurrent state
+        (e.g., history buffer, LSTM hidden state, chunk action queue).
+
+        Args:
+            env_ids: indices of environments being reset.
+                     None = reset all envs (called at harness startup).
+        """
+        pass
+
+
+class DummyVLAWrapper(VLAWrapper):
+    """
+    Random action policy.
+
+    Purpose: verify the eval pipeline end-to-end before plugging a real model.
+    Expected success rate: ~0%.
+
+    Action strategy:
+    - Random EE position, biased toward the robot's reachable workspace
+    - Fixed downward orientation (identical to scripted SM, avoids wrist collisions)
+    - Random gripper state each step
+    """
+
+    def __init__(self, device: str = "cuda:0"):
+        self.device = device
+
+        # Pre-compute fixed downward quaternion in action space (Isaac Lab wxyz)
+        # [qw=0, qx=1, qy=0, qz=0]  = 180° around X axis = EE pointing down
+        self._down_quat = torch.zeros(4, device=device)
+        self._down_quat[1] = 1.0   # qx=1
+
+    def predict_action(self, obs: dict) -> torch.Tensor:
+        N = obs["joint_pos"].shape[0]
+        actions = torch.zeros(N, 8, device=self.device)
+
+        # Random EE position within approximate Franka reachable workspace
+        # x: 0.3 – 0.7 m (table depth)
+        # y: -0.3 – 0.3 m (table width)
+        # z: 0.0 – 0.5 m (above table)
+        actions[:, 0] = torch.rand(N, device=self.device) * 0.4 + 0.3
+        actions[:, 1] = torch.rand(N, device=self.device) * 0.6 - 0.3
+        actions[:, 2] = torch.rand(N, device=self.device) * 0.5
+
+        # Fixed downward orientation (wxyz in actions: [qw, qx, qy, qz])
+        # actions[:, 3] = qw = 0  (already zero from zeros)
+        actions[:, 4] = 1.0   # qx = 1
+
+        # Random gripper: +1.0 (open) or -1.0 (close)
+        actions[:, 7] = torch.randint(0, 2, (N,), device=self.device).float() * 2.0 - 1.0
+
+        return actions
+
+
+class OpenVLAWrapper(VLAWrapper):
+    """
+    Fine-tuned OpenVLA policy (HuggingFace AutoModelForVision2Seq).
+
+    Expected model output: 7-dim action
+      [x, y, z, qx, qy, qz, gripper]
+      - x, y, z    : absolute EE position, env-local frame, metres
+      - qx, qy, qz : quaternion xyz components (qw derived via unit constraint)
+      - gripper     : continuous ∈ [-1, 1]; > 0 → open, ≤ 0 → close
+
+    Converted to Isaac Lab IK-Abs 8-dim: [x, y, z, qw, qx, qy, qz, gripper]
+
+    Args:
+        model_path: HuggingFace repo ID or local directory of the fine-tuned checkpoint
+        unnorm_key:  Dataset key used for action un-normalization (must match
+                     the key registered in the model's dataset_statistics.json,
+                     e.g. "franka_pick")
+        device:      Torch device string
+        camera:      Which obs key to use as VLA image input.
+                     "rgb_overhead" (default) or "rgb_wrist"
+    """
+
+    _PROMPT_TMPL = "In: What action should the robot take to {task}?\nOut:"
+
+    def __init__(
+        self,
+        model_path: str,
+        unnorm_key: str,
+        device: str = "cuda:0",
+        camera: str = "rgb_overhead",
+    ):
+        from transformers import AutoModelForVision2Seq, AutoProcessor
+
+        self.device     = device
+        self.camera     = camera
+        self.unnorm_key = unnorm_key
+
+        self.processor = AutoProcessor.from_pretrained(
+            model_path, trust_remote_code=True
+        )
+        self.model = (
+            AutoModelForVision2Seq.from_pretrained(
+                model_path,
+                dtype=torch.bfloat16,          # torch_dtype 已於新版 transformers 改名為 dtype
+                trust_remote_code=True,
+                attn_implementation="eager",   # OpenVLA 的 modeling_prismatic.py 不支援 SDPA 檢查
+            )
+            .to(device)
+            .eval()
+        )
+
+    def predict_action(self, obs: dict) -> torch.Tensor:
+        import numpy as np
+        import PIL.Image
+
+        N      = obs["joint_pos"].shape[0]
+        actions = torch.zeros(N, 8, dtype=torch.float32, device=self.device)
+        prompt  = self._PROMPT_TMPL.format(task=obs["task_lang"])
+
+        # OpenVLA processes one image at a time → loop over parallel envs
+        for i in range(N):
+            img = PIL.Image.fromarray(
+                obs[self.camera][i].cpu().numpy()   # (H, W, 3) uint8 → PIL
+            )
+            inputs = self.processor(prompt, img, return_tensors="pt")
+            inputs = {k: v.to(self.device) for k, v in inputs.items()}
+
+            with torch.inference_mode():
+                raw = self.model.predict_action(
+                    **inputs, unnorm_key=self.unnorm_key
+                )   # np.ndarray (7,): [x, y, z, qx, qy, qz, gripper]
+
+            actions[i] = self._to_isaac_action(raw)
+
+        return actions   # (N, 8)
+
+    @staticmethod
+    def _to_isaac_action(raw: "np.ndarray") -> torch.Tensor:
+        """
+        7-dim VLA output → 8-dim Isaac Lab IK-Abs.
+
+        raw : [x,  y,  z,  qx, qy, qz, gripper]
+        out : [x,  y,  z,  qw, qx, qy, qz, gripper]
+        """
+        import numpy as np
+
+        x, y, z, qx, qy, qz, g = raw.tolist()
+
+        # Recover qw from unit quaternion: qw² + qx² + qy² + qz² = 1
+        # clamp to 0 to avoid numerical sqrt of negative
+        qw = float(np.sqrt(max(0.0, 1.0 - qx**2 - qy**2 - qz**2)))
+
+        # Binarize gripper: > 0 → open (+1.0), ≤ 0 → close (-1.0)
+        gripper = 1.0 if g > 0.0 else -1.0
+
+        return torch.tensor(
+            [x, y, z, qw, qx, qy, qz, gripper], dtype=torch.float32
+        )

@@ -54,8 +54,60 @@ class FrankaPickVLAEnvCfg(FrankaCubeLiftEnvCfg):
             data_types=["rgb"],
             spawn=sim_utils.PinholeCameraCfg(
                 focal_length=12.0, focus_distance=400.0,
-                horizontal_aperture=20.955, 
+                horizontal_aperture=20.955,
                 clipping_range=(0.01, 5.0),
             ),
             width=224, height=224,
         )
+
+
+@configclass
+class FrankaPickVLAEvalEnvCfg(FrankaCubeLiftEnvCfg):
+    """
+    Eval environment: same cameras as FrankaPickVLAEnvCfg, but NO recorder.
+
+    episode_length_s is set to accommodate max_steps=300 with control_dt=0.02s:
+      300 steps × 0.02s = 6.0s → use 10.0s for safety margin.
+    The EvalRunner controls episode end via its own max_steps counter.
+    """
+
+    def __post_init__(self):
+        super().__post_init__()
+
+        # Safety margin: env's own timeout should not fire before EvalRunner's max_steps
+        # control_dt = sim.dt * decimation = 0.01 * 2 = 0.02s
+        # 10.0s / 0.02s = 500 steps >> max_steps=300
+        self.episode_length_s = 10.0
+
+        # Overhead camera（桌面俯視）— identical to FrankaPickVLAEnvCfg
+        self.scene.overhead_camera = TiledCameraCfg(
+            prim_path="{ENV_REGEX_NS}/overhead_cam",
+            offset=TiledCameraCfg.OffsetCfg(
+                pos=(0.5, 0.0, 1.5),
+                rot=(0.0, 0.707, 0.707, 0.0),
+            ),
+            data_types=["rgb"],
+            spawn=sim_utils.PinholeCameraCfg(
+                focal_length=24.0, focus_distance=400.0,
+                horizontal_aperture=20.955,
+                clipping_range=(0.1, 1.0e5),
+            ),
+            width=224, height=224,
+        )
+
+        # Wrist camera（手腕視角）— identical to FrankaPickVLAEnvCfg
+        self.scene.wrist_camera = TiledCameraCfg(
+            prim_path="{ENV_REGEX_NS}/Robot/panda_hand/wrist_cam",
+            offset=TiledCameraCfg.OffsetCfg(
+                pos=(0.0, 0.0, 0.05),
+                rot=(1.0, 0.0, 0.0, 0.0),
+            ),
+            data_types=["rgb"],
+            spawn=sim_utils.PinholeCameraCfg(
+                focal_length=12.0, focus_distance=400.0,
+                horizontal_aperture=20.955,
+                clipping_range=(0.01, 5.0),
+            ),
+            width=224, height=224,
+        )
+        # No self.recorders — eval does not write HDF5
