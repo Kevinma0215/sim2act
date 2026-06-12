@@ -4,12 +4,29 @@ from isaaclab.utils import configclass
 from isaaclab.sensors import TiledCameraCfg
 import isaaclab.sim as sim_utils
 
+from isaaclab.envs.mdp.recorders import ActionStateRecorderManagerCfg
+from isaaclab.managers.recorder_manager import DatasetExportMode
+from envs.custom_recorders import PreStepStructuredObsRecorderCfg
+
 
 @configclass
 class FrankaPickVLAEnvCfg(FrankaCubeLiftEnvCfg):
     def __post_init__(self):
         # 先執行官方的初始化（設定 robot、action、commands、rewards 等）
         super().__post_init__()
+
+        self.recorders = ActionStateRecorderManagerCfg(
+            dataset_export_dir_path="datasets/franka_pick_demos",
+            dataset_export_mode=DatasetExportMode.EXPORT_SUCCEEDED_ONLY,
+            export_in_record_pre_reset=False,   # 必須設為 False，見下方 Pitfall
+        )
+        # 取代 flat obs recorder → 結構化 obs（joint + object + camera）
+        self.recorders.record_pre_step_flat_policy_observations = PreStepStructuredObsRecorderCfg()
+
+        # 必須大於 collect_demos.py 的 max_steps * control_dt
+        # 預設 5.0s (250 steps) 會在我們的 episode 中途 timeout → dones=True → SM reset
+        # 20.0s = 1000 steps，足夠完成 pick-place (通常 < 600 steps)
+        self.episode_length_s = 20.0
 
         # Overhead camera（桌面俯視）
         self.scene.overhead_camera = TiledCameraCfg(
