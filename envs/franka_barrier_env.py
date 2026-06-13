@@ -1,0 +1,81 @@
+# envs/franka_barrier_env.py
+#
+# Goal 4：在桌面左右之間設一道屏障（約 1/3 手臂高），把方塊從一側抓起、
+#          越過屏障，放到另一側。
+#
+# 場景設計（env-local frame，沿用 push/two-box 已驗證的高度）：
+#   - 桌面頂面 z ≈ 0.03（SeattleLabTable，FrankaCubeLiftEnvCfg 內建）。
+#   - 屏障：沿 x 軸（桌面深度方向）橫跨、位於 y = 0 的一道薄牆，
+#     分隔左側（-y）與右側（+y）。靜態剛體（只有碰撞、無重力/質量）。
+#   - 方塊（scene.object）起點在 -y 側，放置目標在 +y 側。
+#
+# 任務沿用 controllers/pick_place_cube_sm.py 的 PickAndPlaceSm：
+#   pick → lift → move_to_place → place → retreat。
+#   為了越過屏障，collect 腳本會把 SM 的 lift_height / approach_height 調高，
+#   讓方塊「在高處水平橫越」屏障後，才在另一側垂直下降（見下方常數）。
+#
+# 繼承 FrankaBaseEnvCfg → 自動帶 overhead/wrist 相機、Goal 5 多模態感測、recorder。
+# 屏障是 AssetBaseCfg（非 RigidObject），不會被 custom_recorders 當成物件錄入。
+
+from isaaclab.utils import configclass
+from isaaclab.assets import AssetBaseCfg
+import isaaclab.sim as sim_utils
+
+from envs.franka_pick_vla_env import FrankaBaseEnvCfg
+
+# ── 場景高度（與 two_box_table_env / franka_push_env 一致）──────────────────────
+TABLE_TOP_Z = 0.03        # SeattleLabTable 頂面高度（env-local）
+BOX_REST_Z = 0.055        # 方塊靜置時的中心高度
+
+# ── 屏障幾何 ────────────────────────────────────────────────────────────────────
+# 高度 ≈ 1/3 Franka Panda 高度（整臂 ~0.9 m → ~0.30 m）。可調；下方的 lift/approach
+# 高度即為配合此值設定，調高屏障時請一併調高它們以維持越障淨空。
+BARRIER_HEIGHT = 0.30
+# (x 長度沿桌深, y 厚度, z 高度)；薄牆，沿 x 橫跨、在 y=0 分隔左右。
+BARRIER_SIZE = (0.40, 0.04, BARRIER_HEIGHT)
+# 牆中心：x 與工作區對齊、y=0、z 使牆底貼齊桌面。
+BARRIER_POS = (0.50, 0.0, TABLE_TOP_Z + BARRIER_HEIGHT / 2.0)
+
+# ── pick / place 位置（env-local frame）────────────────────────────────────────
+# 方塊起點在 -y 側，放置目標在 +y 側（越過屏障）。
+BARRIER_PICK_POS = (0.50, -0.18, BOX_REST_Z)
+BARRIER_PLACE_TARGET = (0.50, 0.18, BOX_REST_Z)
+
+# ── 給 PickAndPlaceSm 的越障參數（由 collect_demos 傳入）────────────────────────
+# lift_height：抓取後抬升到的高度（> 屏障頂 + 方塊 + 淨空）。
+# approach_height：MOVE_TO_PLACE 時停留在放置點上方的高度 → 讓水平橫越在高處完成，
+#                  之後才在另一側由 PLACE 垂直下降；藉此清掉屏障。
+# retreat_pos：退回點設在另一側高處，避免回程又越過屏障。
+#   屏障頂 = TABLE_TOP_Z + BARRIER_HEIGHT = 0.33；橫越路徑最低點 ≈ 0.41（淨空 ~0.08 m）。
+BARRIER_LIFT_HEIGHT = 0.50
+BARRIER_APPROACH_HEIGHT = 0.32
+BARRIER_RETREAT_POS = (0.50, 0.20, 0.45)
+
+
+@configclass
+class FrankaBarrierEnvCfg(FrankaBaseEnvCfg):
+    """Goal 4：越過屏障的 pick-and-place task。"""
+
+    def __post_init__(self):
+        super().__post_init__()
+
+        # ── 方塊起點：屏障的 -y 側 ─────────────────────────────────────────────
+        self.scene.object.init_state.pos = BARRIER_PICK_POS
+
+        # ── 收斂方塊隨機化，維持在 -y 側、遠離屏障，確保可重現的可抓取起點 ─────
+        self.events.reset_object_position.params["pose_range"] = {
+            "x": (-0.04, 0.04), "y": (-0.03, 0.03), "z": (0.0, 0.0),
+        }
+
+        # ── 屏障：靜態碰撞牆（只有碰撞，無 rigid_props → 不受重力、不可移動）─────
+        self.scene.barrier = AssetBaseCfg(
+            prim_path="{ENV_REGEX_NS}/Barrier",
+            spawn=sim_utils.CuboidCfg(
+                size=BARRIER_SIZE,
+                collision_props=sim_utils.CollisionPropertiesCfg(),
+                visual_material=sim_utils.PreviewSurfaceCfg(
+                    diffuse_color=(0.6, 0.6, 0.65), metallic=0.1,
+                ),
+            ),
+            init_state=AssetBaseCfg.InitialStateCfg(pos=BARRIER_POS, rot=(1.0, 0.0, 0.0, 0.0)),
+        )

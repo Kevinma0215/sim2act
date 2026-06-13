@@ -53,7 +53,7 @@ class PickSmWaitTime:
     REST                  = wp.constant(0.2)
     APPROACH_ABOVE_OBJECT = wp.constant(0.5)
     APPROACH_OBJECT       = wp.constant(0.6)
-    GRASP_OBJECT          = wp.constant(0.3)
+    GRASP_OBJECT          = wp.constant(0.8)
     LIFT_OBJECT           = wp.constant(1.0)
     MOVE_TO_PLACE         = wp.constant(0.5)
     PLACE                 = wp.constant(0.3)   # 等物件落穩後再開夾爪
@@ -224,13 +224,31 @@ class PickAndPlaceSm:
     5. LIFT_OBJECT: The robot lifts the object to the desired pose. This is the final state.
     """
 
-    def __init__(self, dt: float, num_envs: int, device: torch.device | str = "cpu", position_threshold=0.01, lift_height=0.3):
+    def __init__(
+        self,
+        dt: float,
+        num_envs: int,
+        device: torch.device | str = "cpu",
+        position_threshold=0.01,
+        lift_height=0.3,
+        # ── robot-specific 常數（Franka panda_hand）─────────────────────────────
+        # EE「朝下」四元數（wxyz），讓夾爪垂直朝向桌面。
+        #   Franka panda_hand: [0,1,0,0]（繞 X 軸 180°）
+        desired_orientation=(0.0, 1.0, 0.0, 0.0),
+        # 退回點位置（env-local）＋朝向（wxyz）
+        retreat_pos=(0.5, 0.0, 0.4),
+        retreat_orientation=(0.0, 1.0, 0.0, 0.0),
+        approach_height=0.1,
+    ):
         """Initialize the state machine.
 
         Args:
             dt: The environment time step.
             num_envs: The number of environments to simulate.
             device: The device to run the state machine on.
+            desired_orientation: EE 朝下四元數 (wxyz)，robot-specific。
+            retreat_pos / retreat_orientation: 退回點位姿。
+            approach_height: 接近物件時的正上方高度 offset (m)。
         """
         # save parameters
         self.dt = float(dt)
@@ -248,22 +266,24 @@ class PickAndPlaceSm:
         self.des_ee_pose = torch.zeros((self.num_envs, 7), device=self.device)
         self.des_gripper_state = torch.full((self.num_envs,), 0.0, device=self.device)
 
-        # approach above object offset
+        # approach above object offset（warp xyzw，identity quat）
         self.offset = torch.zeros((self.num_envs, 7), device=self.device)
-        self.offset[:, 2] = 0.1   # z axis offset 0.1
+        self.offset[:, 2] = approach_height
         self.offset[:, -1] = 1.0  # warp expects quaternion as (x, y, z, w)
 
-        # EE 固定朝向：垂直向下（wxyz: [0,1,0,0] = 繞 X 軸 180°）
-        # 整個 task 不變，由 SM 維護，呼叫方只需傳位置
-        self.desired_orientation = torch.zeros((num_envs, 4), device=device)
-        self.desired_orientation[:, 1] = 1.0   # wxyz, x=1
+        # EE 固定朝向（wxyz），整個 task 不變，呼叫方只需傳位置
+        do = torch.tensor(desired_orientation, device=device, dtype=torch.float32)
+        self.desired_orientation = do.unsqueeze(0).repeat(num_envs, 1)
 
-        self.place_pose   = torch.zeros((num_envs, 7), device=device)
+        self.place_pose = torch.zeros((num_envs, 7), device=device)
+
+        # retreat_pose：內部存 Warp xyzw 格式
         self.retreat_pose = torch.zeros((num_envs, 7), device=device)
-        # retreat_pose：[x=0.5, y=0, z=0.4]，垂直向下（Warp xyzw 格式：[qx=1, qy=0, qz=0, qw=0]）
-        self.retreat_pose[:, 0] = 0.5   # tx
-        self.retreat_pose[:, 2] = 0.4   # tz
-        self.retreat_pose[:, 3] = 1.0   # qx（Warp xyzw，垂直向下）
+        rp = torch.tensor(retreat_pos, device=device, dtype=torch.float32)
+        ro_wxyz = torch.tensor(retreat_orientation, device=device, dtype=torch.float32)
+        ro_xyzw = ro_wxyz[[1, 2, 3, 0]]   # wxyz → xyzw
+        self.retreat_pose[:, 0:3] = rp
+        self.retreat_pose[:, 3:7] = ro_xyzw
 
         # convert to warp
         self.sm_dt_wp = wp.from_torch(self.sm_dt, wp.float32)

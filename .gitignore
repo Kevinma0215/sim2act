@@ -1,5 +1,5 @@
 **/debug_images
 **/datasets
-__pycache__/
+**/__pycache__/
 *.pyc
 **/results

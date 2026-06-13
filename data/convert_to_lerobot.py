@@ -39,14 +39,41 @@ from lerobot.datasets.lerobot_dataset import LeRobotDataset
 
 
 # ── 常數 ──────────────────────────────────────────────────────────────────────
-# Isaac Lab HDF5 的 obs key → LeRobot obs feature name
-OBS_STATE_KEYS = ["joint_pos", "joint_vel", "object_pos", "object_quat"]
+# Isaac Lab HDF5 的 obs key → LeRobot observation.state（依此順序串接，存在才納入）
+# 低維 proprioception + object state + Goal 5 多模態（torque / 接觸力 / IMU）
+OBS_STATE_KEYS = [
+    "joint_pos", "joint_vel", "joint_torque",
+    "object_pos", "object_quat",
+    "object2_pos", "object2_quat",          # push 任務的第二顆方塊（若存在）
+    "contact_lfinger", "contact_rfinger",   # Goal 5：tactile
+    "imu_lin_acc", "imu_ang_vel", "imu_quat",  # Goal 5：IMU
+]
 OBS_IMAGE_KEYS = {
     "rgb_overhead": "observation.images.overhead",
     "rgb_wrist":    "observation.images.wrist",
 }
+# Goal 5：深度（float32 公尺）→ 正規化成 uint8 三通道存成 video（HDF5 內仍保留無損原始值）
+DEPTH_KEY        = "depth_overhead"
+DEPTH_LEROBOT    = "observation.images.depth"
+DEPTH_MAX_RANGE  = 2.0   # 公尺，clamp 上限（桌面俯視深度約 1.0–1.5m）
 
-TASK_NAME = "pick_and_place"
+DEFAULT_TASK_NAME = "pick_and_place"
+
+
+def _present_state_keys(obs: dict) -> list[str]:
+    """回傳 obs 中實際存在、且屬於 state 的 key（維持 OBS_STATE_KEYS 的順序）。"""
+    return [k for k in OBS_STATE_KEYS if k in obs]
+
+
+def _depth_to_uint8(depth: np.ndarray) -> np.ndarray:
+    """(H,W,1 或 H,W) float32 公尺 → (H,W,3) uint8 可視化深度。"""
+    d = np.asarray(depth, dtype=np.float32)
+    if d.ndim == 3 and d.shape[-1] == 1:
+        d = d[..., 0]
+    d = np.nan_to_num(d, nan=DEPTH_MAX_RANGE, posinf=DEPTH_MAX_RANGE, neginf=0.0)
+    d = np.clip(d, 0.0, DEPTH_MAX_RANGE) / DEPTH_MAX_RANGE      # → [0,1]
+    u8 = (d * 255.0).astype(np.uint8)
+    return np.repeat(u8[..., None], 3, axis=-1)                  # (H,W,3)
 
 
 # ── 工具函數 ──────────────────────────────────────────────────────────────────
@@ -79,7 +106,14 @@ def read_hdf5_demo(h5_data_group, demo_name: str) -> dict:
 
 
 # ── 主函數 ────────────────────────────────────────────────────────────────────
-def convert(input_hdf5: str, output_dir: str, fps: int = 30, use_videos: bool = True):
+def convert(
+    input_hdf5: str,
+    output_dir: str,
+    fps: int = 30,
+    use_videos: bool = True,
+    task_name: str = DEFAULT_TASK_NAME,
+    robot_type: str = "franka",
+):
     """轉換 Isaac Lab HDF5 → LeRobot v3.0 格式（使用 LeRobot API）。
 
     Args:
@@ -87,6 +121,8 @@ def convert(input_hdf5: str, output_dir: str, fps: int = 30, use_videos: bool = 
         output_dir:  輸出目錄（不可已存在）
         fps:         video/parquet 幀率（應與 env decimation 一致）
         use_videos:  True = 編碼 MP4；False = 跳過影像（快速測試用）
+        task_name:   每個 frame 的語言任務字串（pick_place / push / barrier...）
+        robot_type:  LeRobot metadata 的 robot_type 標籤
     """
     output_dir = Path(output_dir)
     if output_dir.exists():
@@ -101,13 +137,16 @@ def convert(input_hdf5: str, output_dir: str, fps: int = 30, use_videos: bool = 
 
         # ── 讀第一個 episode 推斷維度 ─────────────────────────────────────────
         first_demo = read_hdf5_demo(data_grp, demo_names[0])
-        obs_state_parts = [
-            first_demo["obs"][key]
-            for key in OBS_STATE_KEYS
-            if key in first_demo.get("obs", {})
+        first_obs  = first_demo.get("obs", {})
+        # state 由實際存在的 key 依 OBS_STATE_KEYS 順序串接；names 動態生成（每維一個名稱）
+        state_keys  = _present_state_keys(first_obs)
+        state_names = [
+            f"{k}_{i}" for k in state_keys for i in range(first_obs[k].shape[1])
         ]
-        obs_state_dim = sum(p.shape[1] for p in obs_state_parts) if obs_state_parts else 1
+        obs_state_dim = len(state_names) if state_names else 1
         action_dim    = first_demo["actions"].shape[1] if "actions" in first_demo else 8
+        has_depth     = DEPTH_KEY in first_obs
+        print(f"[convert] state keys = {state_keys}  (dim={obs_state_dim})")
 
         # ── Features spec（不含 DEFAULT_FEATURES，API 自動加入）──────────────
         # DEFAULT_FEATURES = timestamp, frame_index, episode_index, index, task_index
@@ -115,12 +154,7 @@ def convert(input_hdf5: str, output_dir: str, fps: int = 30, use_videos: bool = 
             "observation.state": {
                 "dtype": "float32",
                 "shape": (obs_state_dim,),
-                "names": (
-                    [f"joint_pos_{i}"   for i in range(9)] +
-                    [f"joint_vel_{i}"   for i in range(9)] +
-                    [f"object_pos_{i}"  for i in range(3)] +
-                    [f"object_quat_{i}" for i in range(4)]
-                )[:obs_state_dim],
+                "names": state_names if state_names else ["state_0"],
             },
             "action": {
                 "dtype": "float32",
@@ -135,12 +169,18 @@ def convert(input_hdf5: str, output_dir: str, fps: int = 30, use_videos: bool = 
                     "shape": (224, 224, 3),
                     "names": ["height", "width", "channel"],
                 }
+            if has_depth:
+                features[DEPTH_LEROBOT] = {
+                    "dtype": "video",
+                    "shape": (224, 224, 3),
+                    "names": ["height", "width", "channel"],
+                }
 
         # ── 建立 LeRobot v3.0 dataset ─────────────────────────────────────────
         dataset = LeRobotDataset.create(
             repo_id=output_dir.name,   # 用資料夾名稱作為 repo_id（僅 metadata 用）
             fps=fps,
-            robot_type="franka",
+            robot_type=robot_type,
             features=features,
             root=output_dir,           # root = 資料集本身的路徑（v3.0 語意）
             use_videos=use_videos,
@@ -155,11 +195,8 @@ def convert(input_hdf5: str, output_dir: str, fps: int = 30, use_videos: bool = 
                 print(f"  [skip] {demo_name}: empty episode")
                 continue
 
-            obs_state_parts = [
-                demo["obs"][key]
-                for key in OBS_STATE_KEYS
-                if key in demo.get("obs", {})
-            ]
+            demo_obs = demo.get("obs", {})
+            obs_state_parts = [demo_obs[key] for key in state_keys if key in demo_obs]
             obs_state = (
                 np.concatenate(obs_state_parts, axis=1)
                 if obs_state_parts
@@ -171,12 +208,14 @@ def convert(input_hdf5: str, output_dir: str, fps: int = 30, use_videos: bool = 
                 frame: dict = {
                     "observation.state": obs_state[t].astype(np.float32),
                     "action":            actions[t].astype(np.float32),
-                    "task":              TASK_NAME,   # v3.0 必須：每 frame 附帶 task
+                    "task":              task_name,   # v3.0 必須：每 frame 附帶 task
                 }
                 if use_videos:
                     for obs_key, lerobot_key in OBS_IMAGE_KEYS.items():
-                        if obs_key in demo.get("obs", {}):
-                            frame[lerobot_key] = demo["obs"][obs_key][t]  # (H, W, C) uint8
+                        if obs_key in demo_obs:
+                            frame[lerobot_key] = demo_obs[obs_key][t]  # (H, W, C) uint8
+                    if has_depth and DEPTH_KEY in demo_obs:
+                        frame[DEPTH_LEROBOT] = _depth_to_uint8(demo_obs[DEPTH_KEY][t])
 
                 dataset.add_frame(frame)
 
@@ -194,10 +233,12 @@ def convert(input_hdf5: str, output_dir: str, fps: int = 30, use_videos: bool = 
 # ── Entry point ────────────────────────────────────────────────────────────────
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Convert Isaac Lab HDF5 → LeRobot v3.0 format")
-    parser.add_argument("--input",    type=str, required=True, help="Input HDF5 path")
-    parser.add_argument("--output",   type=str, required=True, help="Output LeRobot directory")
-    parser.add_argument("--fps",      type=int, default=30,    help="Dataset FPS")
-    parser.add_argument("--no_video", action="store_true",     help="Skip video encoding (faster debug)")
+    parser.add_argument("--input",     type=str, required=True, help="Input HDF5 path")
+    parser.add_argument("--output",    type=str, required=True, help="Output LeRobot directory")
+    parser.add_argument("--fps",       type=int, default=30,    help="Dataset FPS")
+    parser.add_argument("--no_video",  action="store_true",     help="Skip video encoding (faster debug)")
+    parser.add_argument("--task_name", type=str, default=DEFAULT_TASK_NAME, help="Per-frame language task string")
+    parser.add_argument("--robot_type", type=str, default="franka", help="LeRobot robot_type metadata tag")
     args = parser.parse_args()
 
     convert(
@@ -205,4 +246,6 @@ if __name__ == "__main__":
         output_dir = args.output,
         fps        = args.fps,
         use_videos = not args.no_video,
+        task_name  = args.task_name,
+        robot_type = args.robot_type,
     )

@@ -58,7 +58,10 @@ def main():
 
     # create state machine
     pick_sm = PickAndPlaceSm(
-        env_cfg.sim.dt * env_cfg.decimation, env.unwrapped.num_envs, env.unwrapped.device, position_threshold=0.01
+        env_cfg.sim.dt * env_cfg.decimation, 
+        env.unwrapped.num_envs, 
+        env.unwrapped.device, 
+        position_threshold=0.01
     )
 
     while simulation_app.is_running():
