@@ -1,42 +1,34 @@
 # scripts/collect_demos.py
-# Part 2: Demo Pipeline（2026-06-10）
-# 
-# #TODO Push task problem
+# Part 2: Demo Pipeline
 #
 # 用 Warp State Machine 自動收集示範資料，使用官方 RecorderManager 存成 HDF5。
 #
 # 使用方式：
 #   # 收集 50 個成功 demo（headless + 開相機）
 #   ./isaaclab.sh -p scripts/collect_demos.py \
-#       --num_demos 50 --headless --enable_cameras \
-#       --output_dir ./datasets
+#       --task pick_place --num_demos 50 --headless --enable_cameras
 #
 #   # 測試：只收 3 個
 #   ./isaaclab.sh -p scripts/collect_demos.py --num_demos 3 --headless --enable_cameras
 #
-# 輸出：
-#   datasets/franka_pick_demos.hdf5
-#   ├── data/
-#   │   ├── attrs: {total, env_args}
-#   │   ├── demo_0/
-#   │   │   ├── attrs: {num_samples, success=True}
-#   │   │   ├── initial_state/  (scene state after reset)
-#   │   │   ├── states/         (T, ...) scene states per step
-#   │   │   ├── actions         (T, 8)   arm(7) + gripper(1)
-#   │   │   ├── obs/
-#   │   │   │   ├── joint_pos   (T, 9)
-#   │   │   │   ├── joint_vel   (T, 9)
-#   │   │   │   ├── object_pos  (T, 3)
-#   │   │   │   ├── object_quat (T, 4)
-#   │   │   │   ├── rgb_overhead (T, 224, 224, 3)
-#   │   │   │   └── rgb_wrist   (T, 224, 224, 3)
-#   │   │   └── processed_actions (T, 8)
-#   │   └── demo_1/ ...
+# 輸出（依任務）：datasets/franka_<task>_demos/dataset.hdf5
+#   data/
+#   ├── attrs: {total, env_args}
+#   ├── demo_0/
+#   │   ├── attrs: {num_samples, success=True}
+#   │   ├── initial_state/  (scene state after reset)
+#   │   ├── states/         (T, ...) scene states per step
+#   │   ├── actions         (T, 8)   arm(7) + gripper(1)
+#   │   ├── obs/
+#   │   │   ├── joint_pos / joint_vel / joint_torque  (T, 9)
+#   │   │   ├── object_pos (T, 3) / object_quat (T, 4)
+#   │   │   ├── contact_lfinger / contact_rfinger     (T, 3)
+#   │   │   ├── rgb_overhead / rgb_wrist  (T, 224, 224, 3)
+#   │   │   └── depth_overhead            (T, 224, 224, 1)
+#   │   └── processed_actions (T, 8)
+#   └── demo_1/ ...
 
 import argparse
-import os
-import sys
-sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
 from isaaclab.app import AppLauncher
 
@@ -214,7 +206,7 @@ def main():
     print(f"  成功 demo: {total_recorded}")
     print(f"  總 episodes: {n_episodes}")
     print(f"  成功率: {total_recorded / max(n_episodes, 1):.1%}")
-    print(f"  輸出: {args_cli.output_dir}")
+    print(f"  輸出: {output_dir}")
     print(f"{'='*55}")
 
     env.close()

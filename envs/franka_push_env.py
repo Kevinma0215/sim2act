@@ -7,7 +7,7 @@
 #     讓 box1 被推時正面撞上 box2，把 box2 推到角落。
 #   - 隨機化刻意收斂（±3cm），維持正面接觸的可重現性（見 plan 風險緩解）。
 #
-# 繼承 FrankaPickVLAEnvCfg → 自動帶 overhead/wrist 相機、Goal 5 多模態感測、recorder。
+# 繼承 FrankaBaseEnvCfg → 自動帶 overhead/wrist 相機、Goal 5 接觸感測、recorder。
 # object2 的位姿由 custom_recorders 自動偵測並錄入（obs/object2_pos, object2_quat）。
 
 from isaaclab.utils import configclass

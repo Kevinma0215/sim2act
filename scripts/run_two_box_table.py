@@ -18,9 +18,6 @@ Usage (run inside the Isaac Lab virtual environment / via isaaclab.sh):
 """
 
 import argparse
-import sys
-import os
-sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
 # -- AppLauncher must be created first --
 from isaaclab.app import AppLauncher

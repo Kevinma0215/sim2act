@@ -53,8 +53,8 @@ class PickSmWaitTime:
     REST                  = wp.constant(0.2)
     APPROACH_ABOVE_OBJECT = wp.constant(0.5)
     APPROACH_OBJECT       = wp.constant(0.6)
-    GRASP_OBJECT          = wp.constant(0.8)
-    LIFT_OBJECT           = wp.constant(1.0)
+    GRASP_OBJECT          = wp.constant(0.5)
+    LIFT_OBJECT           = wp.constant(0.8)
     MOVE_TO_PLACE         = wp.constant(0.5)
     PLACE                 = wp.constant(0.3)   # 等物件落穩後再開夾爪
     LIFT_AFTER_PLACE      = wp.constant(0.3)

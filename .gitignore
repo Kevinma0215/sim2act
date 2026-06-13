@@ -3,3 +3,9 @@
 **/__pycache__/
 *.pyc
 **/results
+
+# Claude Code 本地設定
+.claude/
+
+# 套件 editable 安裝中繼資料
+*.egg-info/

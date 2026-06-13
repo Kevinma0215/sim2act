@@ -15,10 +15,10 @@
 #     depth_overhead (T, 224, 224, 1)  float32 公尺（Goal 5）
 #     contact_lfinger (T, 3)  左指尖淨接觸力（世界座標, N）（Goal 5）
 #     contact_rfinger (T, 3)  右指尖淨接觸力（世界座標, N）（Goal 5）
-#     imu_lin_acc    (T, 3)   panda_hand 線加速度（body frame）（Goal 5）
-#     imu_ang_vel    (T, 3)   panda_hand 角速度（body frame）（Goal 5）
-#     imu_quat       (T, 4)   panda_hand 朝向（wxyz）（Goal 5）
 #   （push 任務額外含 object2_pos / object2_quat）
+#
+# 註：IMU 已依設計決策 D4 移除（固定基座下，hand 的線加速度/角速度可由
+#     joint-state + FK 完全推得，屬冗餘感測）。
 
 from __future__ import annotations
 
@@ -65,13 +65,6 @@ class PreStepStructuredObsRecorder(RecorderTerm):
             obs["contact_lfinger"] = scene["contact_lfinger"].data.net_forces_w.reshape(N, -1)
         if "contact_rfinger" in scene.sensors:
             obs["contact_rfinger"] = scene["contact_rfinger"].data.net_forces_w.reshape(N, -1)
-
-        # ── IMU（Goal 5）──────────────────────────────────────────────────
-        if "imu_hand" in scene.sensors:
-            imu = scene["imu_hand"].data
-            obs["imu_lin_acc"] = imu.lin_acc_b   # (N, 3)
-            obs["imu_ang_vel"] = imu.ang_vel_b   # (N, 3)
-            obs["imu_quat"]    = imu.quat_w      # (N, 4) wxyz
 
         # ── push 任務的第二顆方塊（若存在）─────────────────────────────────
         if "object2" in scene.rigid_objects:

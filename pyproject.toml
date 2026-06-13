@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "isaac-sim-corvinus"
+version = "0.1.0"
+description = "Franka pick / push / barrier VLA demo-collection + eval pipeline on Isaac Lab"
+requires-python = ">=3.10"
+# 註：isaaclab / isaacsim / warp / torch 由 Isaac Lab 環境提供，不在此宣告。
+# 以下為純資料管線（在 isaaclab python 內）會用到的輕量相依。
+dependencies = [
+    "h5py",
+    "numpy",
+]
+
+[project.optional-dependencies]
+# LeRobot v3.0 轉換（通常在獨立的 lerobot conda env 執行）
+lerobot = ["pandas", "pyarrow", "imageio[ffmpeg]"]
+# 點雲視覺化工具
+viz = ["open3d"]
+
+[tool.setuptools]
+# flat layout：直接把既有頂層資料夾登記為 import 套件。
+# 安裝後 `from envs...` / `from eval...` 等不再需要 sys.path hack。
+packages = ["envs", "controllers", "eval", "data", "experimental"]

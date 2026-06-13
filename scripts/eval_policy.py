@@ -20,10 +20,6 @@
 #   { "policy": "OpenVLAWrapper", "success_rate": 0.xx, "avg_steps": ... }
 
 import argparse
-import os
-import sys
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
 from isaaclab.app import AppLauncher
 

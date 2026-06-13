@@ -51,9 +51,6 @@ with h5py.File(PATH, "r") as f:
                     peak = float(f_norm.max())
                     status = "✅ 有接觸尖峰" if peak > 1e-3 else "⚠️ 全程無接觸力"
                     print(f"    {ck:<16}: peak={peak:.3f}N  {status}")
-            if "imu_lin_acc" in obs:
-                a = np.asarray(obs["imu_lin_acc"][:])
-                print(f"    imu_lin_acc       : |a| mean={np.linalg.norm(a,axis=-1).mean():.2f} m/s² (含重力偏置)")
             if "joint_torque" in obs:
                 tq = np.asarray(obs["joint_torque"][:])
                 status = "✅" if np.abs(tq).max() > 1e-3 else "⚠️ 全零"

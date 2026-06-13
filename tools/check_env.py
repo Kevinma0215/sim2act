@@ -1,7 +1,7 @@
 """
-run_env.py — 驗證 FrankaPickVLAEnvCfg 環境設定
+tools/check_env.py — 驗證 FrankaPickVLAEnvCfg 環境設定
 
-測試項目：
+檢查項目：
   1. gym.make 成功建立環境（scene / robot / cameras 無報錯）
   2. env.reset() 成功，obs shape 正確
   3. overhead_camera / wrist_camera 資料可讀，shape 符合預期
@@ -10,15 +10,13 @@ run_env.py — 驗證 FrankaPickVLAEnvCfg 環境設定
   6. 跑 N 步後 env.close() 正常結束
 
 用法：
-  python scripts/run_env.py --headless                   # headless，只跑測試
-  python scripts/run_env.py --num_envs 2                 # 開視窗觀察
-  python scripts/run_env.py --headless --save_images     # 順便存相機截圖到 debug_images/
+  ./isaaclab.sh -p tools/check_env.py --headless                # headless，只跑檢查
+  ./isaaclab.sh -p tools/check_env.py --num_envs 2              # 開視窗觀察
+  ./isaaclab.sh -p tools/check_env.py --headless --save_images  # 順便存相機截圖到 debug_images/
 """
 
 import argparse
-import sys
 import os
-sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
 # ── AppLauncher 必須最先建立 ─────────────────────────────────────────────────
 from isaaclab.app import AppLauncher

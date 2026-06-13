@@ -21,8 +21,8 @@
 #
 # 使用方式：
 #   python data/convert_to_lerobot.py \
-#       --input  datasets/franka_pick_demos.hdf5 \
-#       --output datasets/lerobot/frank_pick_place \
+#       --input  datasets/franka_pick_demos/dataset.hdf5 \
+#       --output datasets/lerobot/franka_pick_place \
 #       --fps    30
 #
 # 相依套件（在 lerobot conda env 中執行）：
@@ -40,13 +40,13 @@ from lerobot.datasets.lerobot_dataset import LeRobotDataset
 
 # ── 常數 ──────────────────────────────────────────────────────────────────────
 # Isaac Lab HDF5 的 obs key → LeRobot observation.state（依此順序串接，存在才納入）
-# 低維 proprioception + object state + Goal 5 多模態（torque / 接觸力 / IMU）
+# 低維 proprioception + object state + Goal 5 多模態（torque / 接觸力）
 OBS_STATE_KEYS = [
     "joint_pos", "joint_vel", "joint_torque",
     "object_pos", "object_quat",
     "object2_pos", "object2_quat",          # push 任務的第二顆方塊（若存在）
     "contact_lfinger", "contact_rfinger",   # Goal 5：tactile
-    "imu_lin_acc", "imu_ang_vel", "imu_quat",  # Goal 5：IMU
+    # 註：IMU 已依設計決策 D4 移除（固定基座下屬冗餘感測）
 ]
 OBS_IMAGE_KEYS = {
     "rgb_overhead": "observation.images.overhead",

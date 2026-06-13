@@ -32,7 +32,7 @@ BOX_REST_Z = 0.055        # 方塊靜置時的中心高度
 # 高度即為配合此值設定，調高屏障時請一併調高它們以維持越障淨空。
 BARRIER_HEIGHT = 0.30
 # (x 長度沿桌深, y 厚度, z 高度)；薄牆，沿 x 橫跨、在 y=0 分隔左右。
-BARRIER_SIZE = (0.40, 0.04, BARRIER_HEIGHT)
+BARRIER_SIZE = (0.40, 0.01, BARRIER_HEIGHT)
 # 牆中心：x 與工作區對齊、y=0、z 使牆底貼齊桌面。
 BARRIER_POS = (0.50, 0.0, TABLE_TOP_Z + BARRIER_HEIGHT / 2.0)
 
@@ -79,3 +79,42 @@ class FrankaBarrierEnvCfg(FrankaBaseEnvCfg):
             ),
             init_state=AssetBaseCfg.InitialStateCfg(pos=BARRIER_POS, rot=(1.0, 0.0, 0.0, 0.0)),
         )
+
+
+def barrier_collision_cuboids(include_table: bool = True) -> list[dict]:
+    """碰撞障礙物的單一事實來源（env-local frame）。
+
+    回傳「與 planner 無關」的通用 cuboid 規格，供 experimental/curobo_planner.py
+    （或任何 motion planner）建立 collision world。刻意不 import cuRobo，維持依賴乾淨。
+
+    規格格式（每個障礙物一個 dict）：
+        {
+          "name": str,
+          "dims": (lx, ly, lz),                 # 邊長 (m)
+          "pose": (x, y, z, qw, qx, qy, qz),    # 中心位姿，env-local frame
+        }
+
+    座標框架注意事項（接到 planner 時務必確認）：
+      - 這裡是 env-local frame（world - env_origins）。cuRobo 在「機械臂 base frame」
+        規劃；本場景機械臂 root 生成在 env 原點，故兩者多半一致，但若 base 有掛載
+        高度偏移，需在 planner 端用 base_frame_offset 補正（見 curobo_planner.py）。
+      - quaternion 用 wxyz（與 IsaacLab / cuRobo Pose 一致）。
+    """
+    obstacles: list[dict] = [
+        {
+            "name": "barrier",
+            "dims": BARRIER_SIZE,
+            "pose": (BARRIER_POS[0], BARRIER_POS[1], BARRIER_POS[2], 1.0, 0.0, 0.0, 0.0),
+        },
+    ]
+    if include_table:
+        # 桌面以一塊薄板近似（頂面對齊 z=TABLE_TOP_Z），避免 planner 規劃出穿桌軌跡。
+        table_thickness = 0.06
+        obstacles.append(
+            {
+                "name": "table",
+                "dims": (1.0, 1.6, table_thickness),
+                "pose": (0.5, 0.0, TABLE_TOP_Z - table_thickness / 2.0, 1.0, 0.0, 0.0, 0.0),
+            }
+        )
+    return obstacles
