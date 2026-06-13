@@ -19,7 +19,7 @@ from isaaclab.sim.spawners.from_files.from_files_cfg import UsdFileCfg
 from isaaclab.utils.assets import ISAAC_NUCLEUS_DIR
 import isaaclab.envs.mdp as mdp
 
-from envs.franka_pick_vla_env import FrankaBaseEnvCfg
+from envs.franka_base_env import FrankaBaseEnvCfg
 
 # 推擠目標角落（env-local frame，桌面右前方），collect 腳本會用到同一座標
 PUSH_CORNER = (0.65, 0.30, 0.02)

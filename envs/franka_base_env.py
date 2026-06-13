@@ -1,4 +1,4 @@
-# envs/franka_pick_vla_env.py
+# envs/franka_base_env.py
 #
 # Franka env config 繼承鏈（由淺到深，每層只負責一件事）：
 #

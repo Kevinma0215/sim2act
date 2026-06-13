@@ -37,7 +37,7 @@ import numpy as np
 import gymnasium as gym
 
 import isaaclab_tasks  # noqa: F401 — 觸發所有 gym.register()
-from envs.franka_pick_vla_env import FrankaPickVLAEnvCfg
+from envs.franka_base_env import FrankaPickVLAEnvCfg
 
 
 # ── 工具函式 ─────────────────────────────────────────────────────────────────

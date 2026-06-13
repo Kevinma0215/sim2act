@@ -21,7 +21,7 @@ from isaaclab.utils import configclass
 from isaaclab.assets import AssetBaseCfg
 import isaaclab.sim as sim_utils
 
-from envs.franka_pick_vla_env import FrankaBaseEnvCfg
+from envs.franka_base_env import FrankaBaseEnvCfg
 
 # ── 場景高度（與 two_box_table_env / franka_push_env 一致）──────────────────────
 TABLE_TOP_Z = 0.03        # SeattleLabTable 頂面高度（env-local）

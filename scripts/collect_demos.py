@@ -69,7 +69,7 @@ def main():
         from controllers.pick_place_cube_sm import PickAndPlaceSm
         env_cfg = FrankaBarrierEnvCfg()
     else:  # pick_place
-        from envs.franka_pick_vla_env import FrankaPickVLAEnvCfg
+        from envs.franka_base_env import FrankaPickVLAEnvCfg
         from controllers.pick_place_cube_sm import PickAndPlaceSm
         env_cfg = FrankaPickVLAEnvCfg()
 

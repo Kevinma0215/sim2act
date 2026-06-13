@@ -85,7 +85,7 @@ sim_app = app_launcher.app
 # ── AppLauncher 之後才能 import ─────────────────────────────────────────────────
 import gymnasium as gym
 
-from envs.franka_pick_vla_env import FrankaPickVLAEvalEnvCfg
+from envs.franka_base_env import FrankaPickVLAEvalEnvCfg
 from eval.vla_wrapper import DummyVLAWrapper, OpenVLAWrapper
 from eval.eval_runner import EvalRunner
 

@@ -37,7 +37,7 @@ Isaac_sim/
 ├── pyproject.toml                # editable 套件定義（移除 sys.path hack 的關鍵）
 │
 ├── envs/                         # 環境 config（繼承鏈，每層只負責一件事）
-│   ├── franka_pick_vla_env.py    #   FrankaSensorEnvCfg  (+ overhead RGB-D / wrist RGB)
+│   ├── franka_base_env.py        #   FrankaSensorEnvCfg  (+ overhead RGB-D / wrist RGB)
 │   │                              #     └ FrankaPickVLAEvalEnvCfg  (評估分支，無 recorder)
 │   │                              #   FrankaBaseEnvCfg    (+ contact 感測 + RecorderManager)
 │   │                              #     └ FrankaPickVLAEnvCfg      (pick-and-place)

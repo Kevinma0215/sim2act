@@ -22,7 +22,7 @@ import gymnasium as gym
 
 import isaaclab_tasks  # noqa: F401
 from controllers.pick_place_cube_sm import PickAndPlaceSm
-from envs.franka_pick_vla_env import FrankaPickVLAEnvCfg
+from envs.franka_base_env import FrankaPickVLAEnvCfg
 
 
 def main():
