@@ -11,8 +11,8 @@
 #   # 看畫面（少 env）
 #   ./isaaclab.sh -p scripts/train_push_rl.py --num_envs 16 --max_iterations 100
 #
-# tensorboard：  tensorboard --logdir logs/rsl_rl/franka_push
-# 產出 checkpoint：logs/rsl_rl/franka_push/<timestamp>/model_*.pt
+# tensorboard：  tensorboard --logdir _out/rl/franka_push
+# 產出 checkpoint：_out/rl/franka_push/<timestamp>/model_*.pt
 
 import argparse
 
@@ -68,7 +68,7 @@ def main():
 
     # ── log dir ─────────────────────────────────────────────────────────────────
     stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
-    log_dir = os.path.join("logs", "rsl_rl", agent_cfg.experiment_name, stamp)
+    log_dir = os.path.join("_out", "rl", agent_cfg.experiment_name, stamp)
     os.makedirs(log_dir, exist_ok=True)
     print(f"[train] log_dir = {log_dir}")
     print(f"[train] num_envs = {args_cli.num_envs}  max_iterations = {agent_cfg.max_iterations}")

@@ -6,17 +6,17 @@
 #
 # ⚠️ 必須在 lerobot conda env 執行（lerobot-train 在該 env）：
 #     conda activate lerobot
-#     python scripts/train_act.py --dataset datasets/lerobot/franka_barrier_v0 --smoke
+#     python scripts/train_act.py --dataset _out/datasets/lerobot/franka_barrier_v0 --smoke
 #
 # 對應筆記：09-pipeline-verification.md 步驟③（--smoke）、03-franka-mvp-mapping.md。
 #
 # 範例：
 #   # ① 小量驗證 pipeline（200 steps、不開 wandb、快速存檔）
-#   python scripts/train_act.py --dataset datasets/lerobot/franka_barrier_v0 --smoke
+#   python scripts/train_act.py --dataset _out/datasets/lerobot/franka_barrier_v0 --smoke
 #
 #   # ② 正式訓練 + wandb
 #   python scripts/train_act.py \
-#       --dataset datasets/lerobot/franka_barrier_v0 \
+#       --dataset _out/datasets/lerobot/franka_barrier_v0 \
 #       --steps 100000 --batch-size 16 --wandb --wandb-project franka-vla
 #
 #   # 額外旗標可直接透傳給 lerobot-train（-- 之後）：
@@ -38,7 +38,7 @@ def build_parser() -> argparse.ArgumentParser:
     # ── 資料集 ──────────────────────────────────────────────────────────────
     p.add_argument("--dataset", type=str, required=True,
                    help="LeRobot 資料集目錄（convert_to_lerobot.py 的輸出），"
-                        "例：datasets/lerobot/franka_barrier_v0")
+                        "例：_out/datasets/lerobot/franka_barrier_v0")
     p.add_argument("--repo-id", type=str, default=None,
                    help="dataset.repo_id（純識別字串）；預設取 --dataset 的資料夾名")
 
@@ -58,7 +58,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # ── 輸出 ────────────────────────────────────────────────────────────────
     p.add_argument("--output-dir", type=str, default=None,
-                   help="輸出目錄；預設 outputs/train/act_<dataset>_<timestamp>")
+                   help="輸出目錄；預設 _out/act/act_<dataset>_<timestamp>")
     p.add_argument("--job-name", type=str, default=None)
 
     # ── 小量驗證模式（覆寫上面數個超參）──────────────────────────────────────
@@ -105,7 +105,7 @@ def main() -> int:
     # ── 輸出目錄 / job 名 ───────────────────────────────────────────────────
     tag = "smoke" if args.smoke else "run"
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-    output_dir = args.output_dir or f"outputs/train/act_{repo_id}_{tag}_{ts}"
+    output_dir = args.output_dir or f"_out/act/act_{repo_id}_{tag}_{ts}"
     job_name = args.job_name or f"act_{repo_id}_{tag}"
 
     # ── 找 lerobot-train ────────────────────────────────────────────────────

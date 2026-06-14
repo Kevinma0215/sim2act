@@ -3,7 +3,7 @@ import h5py
 import numpy as np
 
 # 可由命令列指定 HDF5 路徑：python scripts/test_hdf5_data.py <path>
-PATH = sys.argv[1] if len(sys.argv) > 1 else "datasets/franka_pick_demos/dataset.hdf5"
+PATH = sys.argv[1] if len(sys.argv) > 1 else "_out/datasets/franka_pick_demos/dataset.hdf5"
 print(f"[test_hdf5_data] 檢查：{PATH}")
 
 with h5py.File(PATH, "r") as f:

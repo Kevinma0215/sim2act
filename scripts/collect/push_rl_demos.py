@@ -12,7 +12,7 @@
 #   # smoke：只收 3 個
 #   ./isaaclab.sh -p scripts/collect_push_rl_demos.py --num_demos 3 --num_envs 4 --headless --enable_cameras
 #
-# 輸出：datasets/franka_push_rl_demos/dataset.hdf5（格式與 pick/barrier 一致）
+# 輸出：_out/datasets/franka_push_rl_demos/dataset.hdf5（格式與 pick/barrier 一致）
 
 import argparse
 import glob
@@ -25,7 +25,7 @@ parser.add_argument("--num_demos", type=int, default=50)
 parser.add_argument("--policy", type=str, default=None, help="policy.pt 路徑；未指定抓最新")
 parser.add_argument("--num_envs", type=int, default=4)
 parser.add_argument("--max_steps", type=int, default=300)
-parser.add_argument("--output_dir", type=str, default="datasets/franka_push_rl_demos")
+parser.add_argument("--output_dir", type=str, default="_out/datasets/franka_push_rl_demos")
 parser.add_argument("--success_threshold", type=float, default=0.02)
 parser.add_argument("--min_ee_box2", type=float, default=0.05,
                     help="整段 episode 中 EE 與 box2 的最小距離須 > 此值才算成功"
@@ -44,7 +44,7 @@ import envs.tasks.push.rl.mdp as pmdp
 
 
 def _latest_policy() -> str:
-    pts = glob.glob("logs/rsl_rl/franka_push/*/policy.pt")
+    pts = glob.glob("_out/rl/franka_push/*/policy.pt")
     if not pts:
         raise FileNotFoundError("找不到 policy.pt，先跑 scripts/export_push_policy.py。")
     return max(pts, key=os.path.getmtime)

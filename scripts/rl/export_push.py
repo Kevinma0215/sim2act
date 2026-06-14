@@ -8,7 +8,7 @@
 #   # 匯出最新 checkpoint（policy.pt 會存到該 checkpoint 同資料夾）
 #   ./isaaclab.sh -p scripts/export_push_policy.py --headless
 #   # 指定 checkpoint
-#   ./isaaclab.sh -p scripts/export_push_policy.py --headless --checkpoint logs/rsl_rl/franka_push/XXX/model_700.pt
+#   ./isaaclab.sh -p scripts/export_push_policy.py --headless --checkpoint _out/rl/franka_push/XXX/model_700.pt
 
 import argparse
 import glob
@@ -36,7 +36,7 @@ from envs.tasks.push.rl.ppo_cfg import PushPPORunnerCfg
 
 
 def _latest_checkpoint() -> str:
-    cks = glob.glob("logs/rsl_rl/franka_push/*/model_*.pt")
+    cks = glob.glob("_out/rl/franka_push/*/model_*.pt")
     if not cks:
         raise FileNotFoundError("找不到 checkpoint，先訓練。")
     return max(cks, key=os.path.getmtime)

@@ -21,8 +21,8 @@
 #
 # 使用方式：
 #   python data/convert_to_lerobot.py \
-#       --input  datasets/franka_pick_demos/dataset.hdf5 \
-#       --output datasets/lerobot/franka_pick_place
+#       --input  _out/datasets/franka_pick_demos/dataset.hdf5 \
+#       --output _out/datasets/lerobot/franka_pick_place
 #   # fps 預設讀 HDF5 的 fps attr（collect 寫入＝實際控制頻率 50）；舊集無此 attr 會 fallback 30 並警告
 #
 # 相依套件（在 lerobot conda env 中執行）：

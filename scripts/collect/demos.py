@@ -11,7 +11,7 @@
 #   # 測試：只收 3 個
 #   ./isaaclab.sh -p scripts/collect_demos.py --num_demos 3 --headless --enable_cameras
 #
-# 輸出（依任務）：datasets/franka_<task>_demos/dataset.hdf5
+# 輸出（依任務）：_out/datasets/franka_<task>_demos/dataset.hdf5
 #   data/
 #   ├── attrs: {total, env_args}
 #   ├── demo_0/
@@ -36,7 +36,7 @@ parser = argparse.ArgumentParser(description="Scripted demo collection for Frank
 parser.add_argument("--task",       type=str, default="pick_place", choices=["pick_place", "barrier"],   # push 走 RL oracle → scripts/collect_push_rl_demos.py
                     help="Which task to collect")
 parser.add_argument("--num_demos",  type=int, default=50,            help="Target number of successful demos")
-parser.add_argument("--output_dir", type=str, default=None,          help="HDF5 export directory (default: datasets/franka_<task>_demos)")
+parser.add_argument("--output_dir", type=str, default=None,          help="HDF5 export directory (default: _out/datasets/franka_<task>_demos)")
 parser.add_argument("--max_steps",  type=int, default=600,           help="Max steps per episode before timeout")
 parser.add_argument("--num_envs", type=int, default=1, help="Number of environments to simulate.")
 parser.add_argument("--seed", type=int, default=None,
@@ -59,7 +59,7 @@ def main():
     import os
     task = args_cli.task
     num_envs = args_cli.num_envs
-    output_dir = args_cli.output_dir or f"datasets/franka_{task}_demos"
+    output_dir = args_cli.output_dir or f"_out/datasets/franka_{task}_demos"
 
     # ── 17-C：輸出覆寫護欄（避免把不同 seed/DR 設定的 demo 靜默混進同一集）──
     hdf5_path = os.path.join(output_dir, "dataset.hdf5")

@@ -16,7 +16,7 @@
 #       --num_rollouts 50 --num_envs 4 \
 #       --headless --enable_cameras
 #
-# Expected output (results/eval_YYYY-MM-DD_HH-MM-SS.json):
+# Expected output (_out/eval/eval_YYYY-MM-DD_HH-MM-SS.json):
 #   { "policy": "OpenVLAWrapper", "success_rate": 0.xx, "avg_steps": ... }
 
 import argparse
@@ -89,7 +89,7 @@ parser.add_argument(
 )
 
 # ── Output ──────────────────────────────────────────────────────────────────────
-parser.add_argument("--output_dir", type=str, default="results",
+parser.add_argument("--output_dir", type=str, default="_out/eval",
                     help="Directory for eval result JSON file")
 
 AppLauncher.add_app_launcher_args(parser)

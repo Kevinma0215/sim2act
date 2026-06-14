@@ -3,7 +3,7 @@
 Open3D 點雲視覺化工具
 用法：
     python scripts/visualize_pcd.py                          # 看最新一筆
-    python scripts/visualize_pcd.py --file debug_images/overhead_pcd_0000.npy
+    python scripts/visualize_pcd.py --file _out/debug/overhead_pcd_0000.npy
     python scripts/visualize_pcd.py --watch                  # 持續監看，存新檔自動更新
 """
 
@@ -59,7 +59,7 @@ def show_static(path: str):
     )
 
 
-def watch_mode(pattern: str = "debug_images/overhead_pcd_*.npy", interval: float = 1.0):
+def watch_mode(pattern: str = "_out/debug/overhead_pcd_*.npy", interval: float = 1.0):
     """持續監看資料夾，有新檔自動更新視窗"""
     print(f"[INFO] 監看中：{pattern}（每 {interval}s 檢查一次，Ctrl+C 結束）")
 
@@ -100,9 +100,9 @@ if __name__ == "__main__":
     parser.add_argument("--file", type=str, default=None,
                         help="指定 .npy 檔案路徑（預設：自動找最新）")
     parser.add_argument("--watch", action="store_true",
-                        help="持續監看 debug_images/ 資料夾，有新檔自動更新")
+                        help="持續監看 _out/debug/ 資料夾，有新檔自動更新")
     parser.add_argument("--pattern", type=str,
-                        default="debug_images/overhead_pcd_*.npy",
+                        default="_out/debug/overhead_pcd_*.npy",
                         help="watch 模式的搜尋 pattern")
     args = parser.parse_args()
 
@@ -113,9 +113,9 @@ if __name__ == "__main__":
             path = args.file
         else:
             # 自動找最新的 .npy
-            files = sorted(glob.glob("debug_images/overhead_pcd_*.npy"))
+            files = sorted(glob.glob("_out/debug/overhead_pcd_*.npy"))
             if not files:
-                print("[ERROR] 找不到 debug_images/overhead_pcd_*.npy")
+                print("[ERROR] 找不到 _out/debug/overhead_pcd_*.npy")
                 print("        請先跑：python scripts/run_env.py --enable_cameras --save_images")
                 exit(1)
             path = files[-1]

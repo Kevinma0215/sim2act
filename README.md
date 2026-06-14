@@ -13,19 +13,19 @@ FrankaPickVLAEnvCfg          pick_place_cube_sm.py
 (overhead + wrist camera)  +  (States 0–9, Warp kernel)
               │
               ▼
-     scripts/collect_demos.py
+     scripts/collect/demos.py
      (scripted rollout，--task pick_place|push|barrier)
               │
               ▼
-  datasets/franka_<task>_demos/dataset.hdf5
+  _out/datasets/franka_<task>_demos/dataset.hdf5
   (actions + obs + rgb_overhead/wrist + depth + contact)
               │
               ▼
   data/convert_to_lerobot.py
               │
               ▼
-  datasets/lerobot/franka_pick_place/        eval/ + scripts/eval_policy.py
-  (LeRobot v3.0: parquet + mp4)  ──train──▶  (VLA rollout → results/eval_*.json)
+  _out/datasets/lerobot/franka_pick_place/        eval/ + scripts/eval/policy.py
+  (LeRobot v3.0: parquet + mp4)  ──train──▶  (VLA rollout → _out/eval/eval_*.json)
 ```
 
 ---
@@ -65,16 +65,26 @@ Isaac_sim/
 │   └── pick_place_cube_sm.py     #   PickAndPlaceSm：REST→…→GRASP→LIFT→…→RETREAT→DONE
 │                                  #   （pick + barrier 共用；push 走 RL，無 SM）
 │
-├── scripts/                      # pipeline entrypoints（跑資料管線）
-│   ├── collect_demos.py          #   主入口：自動收集示範 → HDF5（--task pick_place|push|barrier）
-│   ├── eval_policy.py            #   VLA policy 評估入口（--policy dummy|openvla）
-│   ├── run_scripted_pick_place.py#   pick-place 視覺化 debug（不錄製）
-│   └── run_two_box_table.py      #   two-box 場景視覺化 demo（Goal 1/2）
+├── scripts/                      # pipeline entrypoints（依功能分子資料夾）
+│   ├── collect/                  #   收集 demo
+│   │   ├── demos.py              #     SM oracle（--task pick_place|barrier）→ HDF5
+│   │   └── push_rl_demos.py      #     RL oracle（push）→ HDF5
+│   ├── train/                    #   訓練
+│   │   ├── act.py                #     ACT（IL）
+│   │   └── push_rl.py            #     PPO（push RL teacher）
+│   ├── eval/policy.py            #   VLA policy 評估入口（--policy dummy|act|openvla）
+│   ├── rl/                       #   push RL 輔助
+│   │   ├── export_push.py        #     checkpoint → policy.pt（jit）
+│   │   └── play_push.py          #     播放/視覺化訓好的 policy
+│   └── viz/                      #   場景視覺化 debug（不錄製）
+│       ├── scripted_pick_place.py
+│       └── two_box_table.py      #     two-box 場景（Goal 1/2）
 │
-├── tools/                        # 開發/驗證工具（非 pipeline，不會被 pytest 誤收）
-│   ├── check_env.py              #   環境健全性檢查（gym.make / reset / camera / step）
-│   ├── check_hdf5_data.py        #   驗證 HDF5 輸出內容
-│   └── visualize_pcd.py          #   點雲視覺化工具
+├── tools/                        # 開發/驗證工具（依功能分子資料夾）
+│   ├── checks/                   #   健全性/資料檢查（env / hdf5_data / push_demos）
+│   ├── smoke/                    #   煙霧測試（planar_push / push_rl_env）
+│   ├── viz/                      #   視覺化（pcd / push_demos）
+│   └── migrate_outputs.sh        #   一次性：舊輸出 → _out/（dry-run 預設）
 │
 ├── eval/                         # VLA Eval Harness（可安裝套件）
 │   ├── vla_wrapper.py            #   VLAWrapper (ABC) / DummyVLAWrapper / OpenVLAWrapper
@@ -89,12 +99,16 @@ Isaac_sim/
 │   ├── run_barrier_curobo.py     #   hybrid「FSM + cuRobo」越障 rollout demo
 │   └── barrier_curobo_integration.md  # 設計與分析（待裝 cuRobo 驗證）
 │
-├── datasets/                     # 產生的資料（.gitignore）
-│   ├── franka_<task>_demos/dataset.hdf5   # 原始示範資料
-│   └── lerobot/franka_pick_place/         # LeRobot v3.0 格式輸出
-│
-└── results/                      # eval_*.json 評估結果（.gitignore）
+└── _out/                         # ★所有 generated 產物統一根（.gitignore）
+    ├── datasets/                 #   franka_<task>_demos/dataset.hdf5（raw）+ lerobot/（LeRobot v3.0）
+    ├── eval/                     #   eval_*.json 評估結果
+    ├── rl/                       #   rsl_rl 訓練 log + policy.pt / model_*.pt
+    ├── act/                      #   ACT checkpoints
+    ├── viz/                      #   demo gif
+    └── debug/                    #   相機截圖 / 點雲
 ```
+> 舊散落輸出（`datasets/` `results/` `logs/` `outputs/` `viz_demos/` `debug_images/`）整合進 `_out/`；
+> 既有資料用 `bash tools/migrate_outputs.sh --run` 搬移（預設 dry-run 先預覽）。
 
 > Goal 5 感測決策（D4）：**IMU 已移除**（固定基座下，hand 的線加速度/角速度可由 joint-state
 > + FK 完全推得，屬冗餘）。保留的感測 = overhead RGB-D + wrist RGB + joint-state + gripper + 指尖 contact。
@@ -118,13 +132,13 @@ Isaac_sim/
 
 ```bash
 # 收集 50 個成功 demo（headless + 開相機）
-./isaaclab.sh -p scripts/collect_demos.py --task pick_place --num_demos 50 --headless --enable_cameras
+./isaaclab.sh -p scripts/collect/demos.py --task pick_place --num_demos 50 --headless --enable_cameras
 
 # 快速測試（只收 3 個）
-./isaaclab.sh -p scripts/collect_demos.py --num_demos 3 --headless --enable_cameras
+./isaaclab.sh -p scripts/collect/demos.py --num_demos 3 --headless --enable_cameras
 ```
 
-**輸出** → `datasets/franka_pick_demos/dataset.hdf5`
+**輸出** → `_out/datasets/franka_pick_demos/dataset.hdf5`
 
 | 資料欄位 | Shape |
 |---------|-------|
@@ -140,29 +154,29 @@ Isaac_sim/
 
 ```bash
 python data/convert_to_lerobot.py \
-    --input  datasets/franka_pick_demos/dataset.hdf5 \
-    --output datasets/lerobot/franka_pick_place
+    --input  _out/datasets/franka_pick_demos/dataset.hdf5 \
+    --output _out/datasets/lerobot/franka_pick_place
 # fps 預設讀 HDF5 的 fps attr（collect 寫入＝實際控制頻率 50）；
 # 舊資料集無此 attr → fallback 30 並警告，請改用新版 collect 重收，或手動 --fps 50。
 
 # 不編碼影片（更快，不需要 imageio）
 python data/convert_to_lerobot.py \
-    --input  datasets/franka_pick_demos/dataset.hdf5 \
-    --output datasets/lerobot/franka_pick_place \
+    --input  _out/datasets/franka_pick_demos/dataset.hdf5 \
+    --output _out/datasets/lerobot/franka_pick_place \
     --no_video
 ```
 
 ### Step 3：VLA Eval Harness
 
-`eval/`（VLAWrapper / obs_adapter / EvalRunner）+ `scripts/eval_policy.py` 提供多環境
-rollout 評估，結果輸出到 `results/eval_YYYY-MM-DD_HH-MM-SS.json`。
+`eval/`（VLAWrapper / obs_adapter / EvalRunner）+ `scripts/eval/policy.py` 提供多環境
+rollout 評估，結果輸出到 `_out/eval/eval_YYYY-MM-DD_HH-MM-SS.json`。
 
 ```bash
 # Phase 1：用隨機 dummy policy 驗證 pipeline
-./isaaclab.sh -p scripts/eval_policy.py --policy dummy --num_rollouts 20 --headless --enable_cameras
+./isaaclab.sh -p scripts/eval/policy.py --policy dummy --num_rollouts 20 --headless --enable_cameras
 
 # Phase 2：評估 fine-tuned OpenVLA
-./isaaclab.sh -p scripts/eval_policy.py --policy openvla \
+./isaaclab.sh -p scripts/eval/policy.py --policy openvla \
     --model_path /path/to/finetuned-openvla --unnorm_key franka_pick \
     --num_rollouts 50 --num_envs 4 --headless --enable_cameras
 ```
@@ -170,17 +184,17 @@ rollout 評估，結果輸出到 `results/eval_YYYY-MM-DD_HH-MM-SS.json`。
 ### （選用）Push／Barrier 任務與 two-box 場景
 
 `collect_demos.py` 以 `--task` 切換任務，三種 Franka 操作共用同一套收集迴圈與
-HDF5 輸出（各自輸出到 `datasets/franka_<task>_demos/`）：
+HDF5 輸出（各自輸出到 `_out/datasets/franka_<task>_demos/`）：
 
 ```bash
 # Goal 3：用 box1 把 box2 推向桌角，收集 push 示範
-./isaaclab.sh -p scripts/collect_demos.py --task push --num_demos 50 --headless --enable_cameras
+./isaaclab.sh -p scripts/collect/demos.py --task push --num_demos 50 --headless --enable_cameras
 
 # Goal 4：把方塊抓起越過屏障放到另一側，收集 barrier 示範
-./isaaclab.sh -p scripts/collect_demos.py --task barrier --num_demos 50 --headless --enable_cameras
+./isaaclab.sh -p scripts/collect/demos.py --task barrier --num_demos 50 --headless --enable_cameras
 
 # Goal 1/2：純場景 demo（桌上兩顆方塊，無手臂）
-./isaaclab.sh -p scripts/run_two_box_table.py
+./isaaclab.sh -p scripts/viz/two_box_table.py
 ```
 
 > **Barrier 越障原理**：屏障是 y=0 的一道靜態牆，高度 ≈ 1/3 手臂高（`BARRIER_HEIGHT`）。

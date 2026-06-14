@@ -113,7 +113,7 @@ class FrankaBaseEnvCfg(FrankaSensorEnvCfg):
 
         # ── RecorderManager：成功 episode 才匯出 HDF5 ────────────────────────
         self.recorders = ActionStateRecorderManagerCfg(
-            dataset_export_dir_path="datasets/franka_pick_demos",
+            dataset_export_dir_path="_out/datasets/franka_pick_demos",
             dataset_export_mode=DatasetExportMode.EXPORT_SUCCEEDED_ONLY,
             export_in_record_pre_reset=False,   # 必須設為 False，見 03-demo-pipeline.md
         )

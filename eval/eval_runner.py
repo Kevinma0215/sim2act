@@ -70,7 +70,7 @@ class EvalRunner:
         max_steps:         int   = 300,
         success_threshold: float = 0.05,
         task_lang:         str   = "pick up the cube and place it on the target",
-        output_dir:        str   = "results",
+        output_dir:        str   = "_out/eval",
         device:            str   = "cuda:0",
         place_pos:         tuple[float, float, float] | None = None,
         target_object:     str   = "object",
@@ -118,7 +118,7 @@ class EvalRunner:
                 "total_time_s": float,
                 "episodes":     List[{episode, env_id, success, steps, end_reason}]
             }
-        Also writes results/eval_YYYY-MM-DD_HH-MM-SS.json.
+        Also writes _out/eval/eval_YYYY-MM-DD_HH-MM-SS.json.
         """
         results:       list[dict]  = []
         completed                  = 0

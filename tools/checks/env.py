@@ -12,7 +12,7 @@ tools/check_env.py — 驗證 FrankaPickVLAEnvCfg 環境設定
 用法：
   ./isaaclab.sh -p tools/check_env.py --headless                # headless，只跑檢查
   ./isaaclab.sh -p tools/check_env.py --num_envs 2              # 開視窗觀察
-  ./isaaclab.sh -p tools/check_env.py --headless --save_images  # 順便存相機截圖到 debug_images/
+  ./isaaclab.sh -p tools/check_env.py --headless --save_images  # 順便存相機截圖到 _out/debug/
 """
 
 import argparse
@@ -24,7 +24,7 @@ from isaaclab.app import AppLauncher
 parser = argparse.ArgumentParser(description="Env config smoke test for FrankaPickVLAEnvCfg")
 parser.add_argument("--num_envs",   type=int,  default=1,     help="平行環境數（default: 1）")
 parser.add_argument("--num_steps",  type=int,  default=50,    help="測試步數（default: 50）")
-parser.add_argument("--save_images", action="store_true",     help="存相機截圖到 debug_images/")
+parser.add_argument("--save_images", action="store_true",     help="存相機截圖到 _out/debug/")
 AppLauncher.add_app_launcher_args(parser)
 args_cli = parser.parse_args()
 
@@ -55,7 +55,7 @@ def section(title: str):
     print(f"  {title}")
     print(f"{'─' * width}")
 
-def save_debug_images(scene, step: int, out_dir: str = "debug_images"):
+def save_debug_images(scene, step: int, out_dir: str = "_out/debug"):
     """存 overhead / wrist 的 RGB 與 depth 到磁碟（需安裝 cv2）"""
     try:
         import cv2

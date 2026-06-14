@@ -10,7 +10,7 @@
 # 用法：
 #   conda activate lerobot
 #   python eval/act_server.py \
-#       --model_path outputs/train/act_franka_barrier_lean_smoke_XXXX/checkpoints/last/pretrained_model
+#       --model_path _out/act/act_franka_barrier_lean_smoke_XXXX/checkpoints/last/pretrained_model
 #   # 預設監聽 127.0.0.1:5556；接著在另一個終端（isaaclab env）跑 eval_policy.py --policy act
 #
 # 影像格式轉換（uint8 HWC[0,255] → float CHW[0,1]）與 state 串接都在 server 端完成，

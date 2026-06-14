@@ -9,7 +9,7 @@
 #   - CURVED        box2 推進路徑偏離「起點→桌角」直線太多（推得歪）
 #
 # 用法：
-#   python tools/check_push_demos.py --dataset datasets/franka_push_rl_demos/dataset.hdf5
+#   python tools/check_push_demos.py --dataset _out/datasets/franka_push_rl_demos/dataset.hdf5
 #   python tools/check_push_demos.py --bad_only        # 只列出被標記的
 #   python tools/check_push_demos.py --list_bad        # 印出壞 demo 的 index 清單（方便後續排除）
 
@@ -19,7 +19,7 @@ import h5py
 import numpy as np
 
 parser = argparse.ArgumentParser(description="Batch quality scan of push demos")
-parser.add_argument("--dataset", type=str, default="datasets/franka_push_rl_demos/dataset.hdf5")
+parser.add_argument("--dataset", type=str, default="_out/datasets/franka_push_rl_demos/dataset.hdf5")
 parser.add_argument("--corner", type=str, default="0.65,0.30")
 # 門檻（可調）
 parser.add_argument("--far_thresh", type=float, default=0.08, help="box2 最終距角上限 (m)")

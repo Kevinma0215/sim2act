@@ -9,8 +9,8 @@
 # 並印出摘要（success、步數、action 範圍、box2 最終距角）。
 #
 # 用法：
-#   python tools/viz_push_demos.py --dataset datasets/franka_push_rl_demos/dataset.hdf5 \
-#       --demos 0,1,2 --out_dir viz_demos --gif
+#   python tools/viz_push_demos.py --dataset _out/datasets/franka_push_rl_demos/dataset.hdf5 \
+#       --demos 0,1,2 --out_dir _out/viz --gif
 #   （用 conda isaaclab 的 python 即可，不必 ./isaaclab.sh）
 
 import argparse
@@ -25,9 +25,9 @@ from PIL import Image
 import imageio.v2 as imageio
 
 parser = argparse.ArgumentParser(description="Visualize collected push demos from HDF5")
-parser.add_argument("--dataset", type=str, default="datasets/franka_push_rl_demos/dataset.hdf5")
+parser.add_argument("--dataset", type=str, default="_out/datasets/franka_push_rl_demos/dataset.hdf5")
 parser.add_argument("--demos", type=str, default="0,1,2", help="逗號分隔 index，或 'all'")
-parser.add_argument("--out_dir", type=str, default="viz_demos")
+parser.add_argument("--out_dir", type=str, default="_out/viz")
 parser.add_argument("--n_frames", type=int, default=8, help="montage 取幾張關鍵影格")
 parser.add_argument("--cols", type=int, default=8)
 parser.add_argument("--corner", type=str, default="0.65,0.30", help="桌角 xy（env-local）")

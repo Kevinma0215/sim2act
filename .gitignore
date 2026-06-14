@@ -1,13 +1,16 @@
+# ── 統一輸出根（所有 generated 產物，不入庫）──
+_out/
+
+# 舊散落輸出（已整合進 _out/，保留 ignore 以防殘留）
 **/debug_images
 **/datasets
-**/__pycache__/
-*.pyc
 **/results
-
-# 訓練/收集產物（大檔，不入庫）
 logs/
 outputs/
 viz_demos/
+
+**/__pycache__/
+*.pyc
 
 # Claude Code 本地設定
 .claude/
