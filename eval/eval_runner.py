@@ -12,7 +12,7 @@ Design decisions
    to True whenever the object is within `success_threshold` of the target
    at any step during the episode. At episode end, the latch value is used.
 
-2. Two episode-end triggers
+2. Three episode-end triggers
    a) env-terminated / truncated (dones=True)
       The RL environment detected a terminal event (e.g. object fell off table
       or env episode_length_s exceeded). The env auto-reset is already done.
@@ -20,6 +20,11 @@ Design decisions
    b) max_steps timeout (our controlled end)
       We count steps per env and cut the episode when step_per_env >= max_steps.
       This gives a consistent comparison budget. We manually call _reset_idx().
+   c) success early-stop (success_hold_steps)
+      End the episode as soon as the success condition holds for success_hold_steps
+      consecutive steps → `steps` becomes meaningful (steps-to-success) and eval is
+      much faster (no idle run to max_steps after the task is achieved). dones=False
+      here, so we manually _reset_idx() like (b).
 
 3. Success criterion: geometric latch
    success_latch[i] = True  iff  ‖object_pos[i] - place_pos‖ < success_threshold
@@ -77,9 +82,13 @@ class EvalRunner:
         require_gripper_open: bool = True,
         chained_object:    str | None = None,
         chained_gap:       float = 0.12,
+        success_hold_steps: int = 1,
+        video_recorder=None,
     ):
         self.env               = env
         self.policy            = policy
+        # demo 影片錄製（只錄 video_recorder.env_id 那個 env；None = 不錄）
+        self.video_recorder    = video_recorder
         self.num_rollouts      = num_rollouts
         self.max_steps         = max_steps
         self.success_threshold = success_threshold
@@ -91,6 +100,9 @@ class EvalRunner:
         self.require_gripper_open = require_gripper_open
         self.chained_object       = chained_object
         self.chained_gap          = chained_gap
+        # success-based 提早終止：連續達標 success_hold_steps 步即結束該 episode
+        # （1 = 一達標就停；調高 → 要求「停穩在目標」更嚴格，可能略降 success rate）
+        self.success_hold_steps   = max(1, int(success_hold_steps))
 
         self.num_envs = env.unwrapped.num_envs
 
@@ -116,7 +128,7 @@ class EvalRunner:
                 "success_rate": float,
                 "avg_steps":    float,
                 "total_time_s": float,
-                "episodes":     List[{episode, env_id, success, steps, end_reason}]
+                "episodes":     List[{episode, env_id, success, steps, end_reason, init_pos}]
             }
         Also writes _out/eval/eval_YYYY-MM-DD_HH-MM-SS.json.
         """
@@ -127,11 +139,15 @@ class EvalRunner:
 
         # Latch: True if object was within threshold of target at any point this episode
         success_latch = torch.zeros(self.num_envs, dtype=torch.bool, device=self.device)
+        # 連續達標步數（≥ success_hold_steps → 提早結束該 episode）
+        success_streak = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)
 
         # Initial reset
         self.env.reset()
         self.policy.reset()
         actions = self._blank_actions()
+        # 每集起始的 cube init pos（寫進 eval JSON → 之後可依 init 位置分箱分析 OOD：SR vs 離牆距離）
+        episode_init_pos = self._read_obj_init_pos()
 
         self._print_header()
         t0 = time.time()
@@ -148,6 +164,10 @@ class EvalRunner:
                 obs_dict = build_obs_dict(self.env, self.task_lang)
                 actions  = self.policy.predict_action(obs_dict)
 
+                # ②′ demo 影片：擷取本步三視角 frame（相機 buffer 此時已更新）
+                if self.video_recorder is not None:
+                    self.video_recorder.capture()
+
                 # ③ Update per-env success latch
                 # pick/barrier: object 到 target 且夾爪張開（放下）。
                 # push: object2 到桌角 且 box1 貼著 box2（鏈式）、不要求夾爪張開（推桿恆閉合）。
@@ -158,10 +178,15 @@ class EvalRunner:
                 if self.chained_object is not None:
                     placed = placed & (self._chained_gap() < self.chained_gap)
                 success_latch |= placed
+                # 連續達標 streak（達標 +1，否則歸零）→ 達 success_hold_steps 即提早結束
+                success_streak = torch.where(
+                    placed, success_streak + 1, torch.zeros_like(success_streak)
+                )
+                success_mask = success_streak >= self.success_hold_steps
 
-                # ④ Determine which envs just ended this step
+                # ④ Determine which envs just ended this step（success / env_done / timeout）
                 timeout_mask = step_per_env >= self.max_steps
-                episode_end  = dones | timeout_mask
+                episode_end  = dones | timeout_mask | success_mask
 
                 if episode_end.any() and completed < self.num_rollouts:
                     end_ids          = episode_end.nonzero(as_tuple=False).squeeze(-1)
@@ -174,7 +199,12 @@ class EvalRunner:
 
                         ep_success    = success_latch[env_id].item()
                         ep_steps      = episode_steps[env_id].item()
-                        ep_end_reason = "env_done" if dones[env_id].item() else "timeout"
+                        if success_mask[env_id].item():
+                            ep_end_reason = "success"      # 達標提早結束（steps = 達成步數）
+                        elif dones[env_id].item():
+                            ep_end_reason = "env_done"
+                        else:
+                            ep_end_reason = "timeout"
 
                         results.append({
                             "episode":    completed + 1,
@@ -182,6 +212,7 @@ class EvalRunner:
                             "success":    bool(ep_success),
                             "steps":      ep_steps,
                             "end_reason": ep_end_reason,
+                            "init_pos":   [round(v, 4) for v in episode_init_pos[env_id].tolist()],
                         })
                         completed += 1
 
@@ -189,16 +220,22 @@ class EvalRunner:
                         self._log_episode(completed, env_id, ep_success,
                                           ep_steps, n_success, ep_end_reason)
 
+                        # demo 影片：被錄的那個 env 一集結束 → 寫出 mp4 並清 buffer
+                        if (self.video_recorder is not None
+                                and env_id == self.video_recorder.env_id):
+                            self.video_recorder.flush(bool(ep_success), int(ep_steps))
+
                         # Env-terminated: GymnasiumEnv already auto-reset.
                         # Timeout: we must manually reset.
                         if not dones[env_id].item():
                             manual_reset_ids.append(env_id)
 
                         # Reset per-env bookkeeping
-                        success_latch[env_id] = False
-                        step_per_env[env_id]  = 0
-                        episode_steps[env_id] = 0
-                        actions[env_id]       = self._blank_actions()[0]
+                        success_latch[env_id]  = False
+                        success_streak[env_id] = 0
+                        step_per_env[env_id]   = 0
+                        episode_steps[env_id]  = 0
+                        actions[env_id]        = self._blank_actions()[0]
 
                     # Manual resets for timeout episodes
                     if manual_reset_ids:
@@ -212,10 +249,20 @@ class EvalRunner:
                     if env_done_ids.numel() > 0:
                         self.policy.reset(env_done_ids.tolist())
 
+                    # 剛 reset 的 env 已是新 episode 起始 → 重新擷取其 cube init pos
+                    new_init = self._read_obj_init_pos()
+                    episode_init_pos[end_ids] = new_init[end_ids]
+
         elapsed = time.time() - t0
         return self._finalize(results, elapsed)
 
     # ── Private helpers ─────────────────────────────────────────────────────────
+
+    def _read_obj_init_pos(self) -> torch.Tensor:
+        """primary cube（scene['object']，所有 task 皆有）的 env-local 位置 (N,3)。
+        在 reset 後呼叫 → 即該 episode 的 cube init pos，寫進 eval JSON 供 OOD 分箱分析。"""
+        scene = self.env.unwrapped.scene
+        return (scene["object"].data.root_pos_w - scene.env_origins).detach().clone()
 
     def _dist_to_target(self) -> torch.Tensor:
         """目標物（pick/barrier=object；push=object2）到 place 目標的 L2 距離。Returns (N,)。"""

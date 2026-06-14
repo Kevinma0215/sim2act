@@ -62,6 +62,32 @@ def _wrist_camera_cfg() -> TiledCameraCfg:
     )
 
 
+def _side_camera_cfg(width: int = 640, height: int = 360) -> TiledCameraCfg:
+    """側錄 / 電影視角相機（**僅 eval 錄影用**）。
+
+    - 不進 policy obs、不掛在收集/訓練 env → 對資料與訓練零影響（由 attach_side_camera 在 eval 端 opt-in）。
+    - cfg 的 offset 只是占位；實際朝向在執行期由 VideoRecorder.set_world_poses_from_view 對準場景。
+    """
+    return TiledCameraCfg(
+        prim_path="{ENV_REGEX_NS}/side_cam",
+        offset=TiledCameraCfg.OffsetCfg(pos=(1.5, 1.2, 0.9), rot=(1.0, 0.0, 0.0, 0.0)),
+        data_types=["rgb"],
+        spawn=sim_utils.PinholeCameraCfg(
+            focal_length=24.0, focus_distance=400.0,
+            horizontal_aperture=20.955, clipping_range=(0.1, 1.0e5),
+        ),
+        width=width, height=height,
+    )
+
+
+def attach_side_camera(env_cfg, width: int = 640, height: int = 360) -> None:
+    """把側錄相機掛到 eval env 的 scene（**僅錄影時呼叫**）。
+
+    只動傳入的 eval env_cfg 實例 → 收集 / 訓練 / 一般 eval 完全不受影響。
+    """
+    env_cfg.scene.side_camera = _side_camera_cfg(width, height)
+
+
 @configclass
 class FrankaSensorEnvCfg(FrankaCubeLiftEnvCfg):
     """感知層：在官方 lift env 上加 overhead RGB-D + wrist RGB 相機。

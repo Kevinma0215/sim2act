@@ -291,3 +291,91 @@ class OpenVLAWrapper(VLAWrapper):
         return torch.tensor(
             [x, y, z, qw, qx, qy, qz, gripper], dtype=torch.float32
         )
+
+
+class SMOracleWrapper(VLAWrapper):
+    """
+    把 State Machine oracle 包成 eval policy，做「去 privilege oracle baseline」。
+
+    設計（見知識庫 note 18）：
+      - **controller 與收集時完全相同**：用 `preset.make_sm(dt, num_envs, device)` 建 SM，
+        privilege 是唯一被操弄的變數。
+      - **位姿來源切換**：`predict_action` 從 obs 讀 `object_pos`；
+          oracle_pose="gt"    → 直接用 GT（privileged oracle，§4.1 情況 A）
+          oracle_pose="noisy" → 套 PoseNoiseCfg 模擬相機誤差（de-priv oracle，情況 B）
+      - **per-episode 偏移持久**：靜態物件對應「這個 scene 估歪固定量」→ 偏移在 reset 時重抽。
+
+    輸出：SM.compute 直接回 (N,8) IK-Abs，與其他 wrapper 同格式 → eval_runner 零改動。
+    """
+
+    def __init__(
+        self,
+        preset,                                   # TaskPreset（提供 make_sm，單一事實來源）
+        dt: float,
+        num_envs: int,
+        place_pos: tuple[float, float, float],
+        device: str = "cuda:0",
+        oracle_pose: str = "gt",                  # "gt" | "noisy"
+        noise_cfg: "PoseNoiseCfg | None" = None,
+        seed: int | None = 0,
+    ):
+        if preset.make_sm is None:
+            raise ValueError(
+                f"task preset 無 make_sm（push 走 RL 收集，無 SM oracle）→ "
+                f"SMOracleWrapper 目前僅支援 pick_place / barrier"
+            )
+        from eval.perception.pose_noise import PoseNoiseCfg, sample_episode_offset
+
+        self.device      = device
+        self.num_envs    = num_envs
+        self.oracle_pose = oracle_pose
+        self.sm          = preset.make_sm(dt, num_envs, device)
+        self._place_pos  = (
+            torch.tensor(place_pos, dtype=torch.float32, device=device)
+            .unsqueeze(0).expand(num_envs, -1)
+        )
+
+        # 噪聲設定 + 可重現 generator（seed 驅動）
+        self.noise_cfg = noise_cfg if noise_cfg is not None else PoseNoiseCfg()
+        if oracle_pose == "noisy":
+            self.noise_cfg.enabled = True
+        self._gen = torch.Generator(device=device)
+        if seed is not None:
+            self._gen.manual_seed(int(seed))
+        self._sample_offset = sample_episode_offset
+
+        # per-episode 持久偏移（reset 時重抽）
+        self._offset = self._sample_offset(self.noise_cfg, num_envs, device, self._gen)
+
+        print(f"[SMOracleWrapper] sm={type(self.sm).__name__} oracle_pose={oracle_pose}")
+        if self.noise_cfg.enabled:
+            c = self.noise_cfg
+            print(f"[SMOracleWrapper] noise sigma_xy={c.sigma_xy} bias_xy={c.bias_xy} "
+                  f"p_outlier={c.p_outlier} jitter_xy={c.jitter_xy}")
+
+    def predict_action(self, obs: dict) -> torch.Tensor:
+        from eval.perception.pose_noise import perturb_object_pos
+
+        ee_pose = torch.cat(
+            [obs["ee_pos"].to(self.device), obs["ee_quat"].to(self.device)], dim=-1
+        )                                                      # (N,7) wxyz
+        object_pos = obs["object_pos"].to(self.device)         # (N,3) GT
+
+        if self.oracle_pose == "noisy":
+            object_pos = perturb_object_pos(
+                object_pos, self._offset, self.noise_cfg, self._gen
+            )
+
+        return self.sm.compute(ee_pose, object_pos, self._place_pos)   # (N,8)
+
+    def reset(self, env_ids: list[int] | None = None) -> None:
+        # SM 狀態機重置
+        self.sm.reset_idx(env_ids)
+        # per-episode 偏移重抽（只重抽被 reset 的 env；None=全部）
+        if self.noise_cfg.enabled:
+            new = self._sample_offset(self.noise_cfg, self.num_envs, self.device, self._gen)
+            if env_ids is None:
+                self._offset = new
+            else:
+                idx = torch.tensor(env_ids, dtype=torch.long, device=self.device)
+                self._offset[idx] = new[idx]

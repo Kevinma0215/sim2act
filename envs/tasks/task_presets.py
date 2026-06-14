@@ -32,6 +32,9 @@ class EvalSpec:
     require_gripper_open: bool  = True                  # push 推桿恆閉合 → False
     chained_object:       Optional[str] = None          # push=object（box1 須貼 box2）
     chained_gap:          float = 0.12
+    # OOD init 的物理安全窗（abs env-local：xmin,xmax,ymin,ymax）；--init_scale/--init_range
+    # 擴張後夾到此範圍，避免 cube 生成在牆內/超出可達 → 假性失敗。None=不夾。
+    init_safe:            Optional[tuple] = None
 
 
 @dataclass(frozen=True)
@@ -100,7 +103,9 @@ def _barrier() -> TaskPreset:
     return TaskPreset(
         place_target=place,
         task_lang="pick the cube over the barrier and place it on the target",
-        eval=EvalSpec(make_eval_env_cfg, success_threshold=0.08, max_steps=500, n_action_steps=25),  # 0.08/500/25 實測甜蜜點（55%→80%）
+        eval=EvalSpec(make_eval_env_cfg, success_threshold=0.08, max_steps=400, n_action_steps=50,
+                      # 安全窗：x=牆跨度[0.30,0.70]、y=離牆淨空0.10～可達上限0.33
+                      init_safe=(0.30, 0.70, 0.10, 0.33)),
         make_env_cfg=make_env_cfg, make_sm=make_sm,
         collect_success_metric="object_to_target", collect_success_threshold=0.12,
     )
@@ -123,6 +128,7 @@ def _push() -> TaskPreset:
             make_eval_env_cfg, success_threshold=0.05,
             target_object="object2", require_gripper_open=False,
             chained_object="object", chained_gap=0.12,
+            n_action_steps=50,
         ),
         # collect 欄位 None：push 不走 collect_demos（SM push 已移除）
     )
