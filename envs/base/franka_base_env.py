@@ -9,8 +9,8 @@
 #        │
 #   FrankaBaseEnvCfg               （+ contact 感測 + RecorderManager）  ← 資料收集層
 #        ├── FrankaPickVLAEnvCfg    （pick-and-place，沿用單一 cube）
-#        ├── FrankaPushEnvCfg       （+ 第二顆 cube，見 franka_push_env.py）
-#        └── FrankaBarrierEnvCfg    （+ 屏障牆，見 franka_barrier_env.py）
+#        └── FrankaBarrierEnvCfg    （+ 屏障牆，見 tasks/barrier/collect_env.py）
+#        （push 走 RL：FrankaPushRLCollectEnvCfg 亦繼承本層，見 tasks/push/rl/collect_env.py）
 #
 # 設計原則：相機是「收集」與「評估」共用的感知，故抽到 FrankaSensorEnvCfg 當單一事實來源；
 # 只有收集才需要的 recorder / contact 放在 FrankaBaseEnvCfg。評估分支從感知層分岔，

@@ -4,6 +4,11 @@
 *.pyc
 **/results
 
+# 訓練/收集產物（大檔，不入庫）
+logs/
+outputs/
+viz_demos/
+
 # Claude Code 本地設定
 .claude/
 

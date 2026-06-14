@@ -40,10 +40,11 @@ import torch
 
 from eval.vla_wrapper import VLAWrapper
 from eval.obs_adapter import build_obs_dict
+from envs.tasks.task_presets import PICK_PLACE_TARGET
 
-# ── Place target: must match scripted SM ────────────────────────────────────────
-# x=0.5 (forward), y=0.2 (rightward), z=0.02 (table surface)
-_PLACE_POS_LOCAL = torch.tensor([0.5, 0.2, 0.02])
+# ── Place target fallback（pick 預設）：與 task_presets 單一來源 ───────────────────
+# 一般情形 eval_policy 已從 registry 把正確 place_pos 傳入；此處僅作 place_pos=None 的後備。
+_PLACE_POS_LOCAL = torch.tensor(PICK_PLACE_TARGET)
 
 
 class EvalRunner:
@@ -71,6 +72,11 @@ class EvalRunner:
         task_lang:         str   = "pick up the cube and place it on the target",
         output_dir:        str   = "results",
         device:            str   = "cuda:0",
+        place_pos:         tuple[float, float, float] | None = None,
+        target_object:     str   = "object",
+        require_gripper_open: bool = True,
+        chained_object:    str | None = None,
+        chained_gap:       float = 0.12,
     ):
         self.env               = env
         self.policy            = policy
@@ -80,15 +86,21 @@ class EvalRunner:
         self.task_lang         = task_lang
         self.output_dir        = Path(output_dir)
         self.device            = device
+        # 成功判定設定（pick/barrier 用預設；push: target=object2、不要求夾爪張開、需 box1 貼 box2）
+        self.target_object        = target_object
+        self.require_gripper_open = require_gripper_open
+        self.chained_object       = chained_object
+        self.chained_gap          = chained_gap
 
         self.num_envs = env.unwrapped.num_envs
 
-        # Place target tensor broadcast to (N, 3)
-        self._place_pos = (
-            _PLACE_POS_LOCAL.to(device)
-            .unsqueeze(0)
-            .expand(self.num_envs, -1)
+        # Place target (env-local). Default = pick-place target; override per task
+        # (e.g. barrier target = (0.5, -0.25, 0.055)) so success is measured correctly.
+        place_t = (
+            torch.tensor(place_pos, dtype=torch.float32)
+            if place_pos is not None else _PLACE_POS_LOCAL
         )
+        self._place_pos = place_t.to(device).unsqueeze(0).expand(self.num_envs, -1)
 
     # ── Public API ──────────────────────────────────────────────────────────────
 
@@ -137,12 +149,14 @@ class EvalRunner:
                 actions  = self.policy.predict_action(obs_dict)
 
                 # ③ Update per-env success latch
-                # Success = object near target AND gripper is open (object released).
-                # Using actions[:, 7] (last sent gripper command) as proxy for gripper
-                # state — avoids multi-step mechanical delay of reading joint angles.
+                # pick/barrier: object 到 target 且夾爪張開（放下）。
+                # push: object2 到桌角 且 box1 貼著 box2（鏈式）、不要求夾爪張開（推桿恆閉合）。
                 dist    = self._dist_to_target()
-                gripper = actions[:, 7]                          # +1=open, -1=close
-                placed  = (dist < self.success_threshold) & (gripper > 0.0)
+                placed  = dist < self.success_threshold
+                if self.require_gripper_open:
+                    placed = placed & (actions[:, 7] > 0.0)     # +1=open, -1=close
+                if self.chained_object is not None:
+                    placed = placed & (self._chained_gap() < self.chained_gap)
                 success_latch |= placed
 
                 # ④ Determine which envs just ended this step
@@ -204,10 +218,17 @@ class EvalRunner:
     # ── Private helpers ─────────────────────────────────────────────────────────
 
     def _dist_to_target(self) -> torch.Tensor:
-        """Compute L2 distance from each object to the place target. Returns (N,)."""
+        """目標物（pick/barrier=object；push=object2）到 place 目標的 L2 距離。Returns (N,)。"""
         origins    = self.env.unwrapped.scene.env_origins
-        object_pos = self.env.unwrapped.scene["object"].data.root_pos_w - origins
+        object_pos = self.env.unwrapped.scene[self.target_object].data.root_pos_w - origins
         return (object_pos - self._place_pos).norm(dim=-1)
+
+    def _chained_gap(self) -> torch.Tensor:
+        """push 用：box1(chained_object) 與 box2(target_object) 的 xy 間距。Returns (N,)。"""
+        origins = self.env.unwrapped.scene.env_origins
+        o1 = self.env.unwrapped.scene[self.chained_object].data.root_pos_w - origins
+        o2 = self.env.unwrapped.scene[self.target_object].data.root_pos_w - origins
+        return (o1[:, :2] - o2[:, :2]).norm(dim=-1)
 
     def _blank_actions(self) -> torch.Tensor:
         """

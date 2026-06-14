@@ -37,6 +37,16 @@ from abc import ABC, abstractmethod
 import torch
 
 
+def _normalize_act(act: torch.Tensor) -> torch.Tensor:
+    """(.,8) IK-Abs 後處理：補 batch 維 + 正規化四元數 [qw,qx,qy,qz]
+    （避免模型輸出非單位四元數導致 IK 異常）。ACTLocal / ACTServer 共用。"""
+    if act.dim() == 1:
+        act = act.unsqueeze(0)
+    q = act[:, 3:7]
+    act[:, 3:7] = q / q.norm(dim=-1, keepdim=True).clamp_min(1e-8)
+    return act
+
+
 class VLAWrapper(ABC):
     """Abstract VLA policy interface. Subclass to wrap a real model."""
 
@@ -106,6 +116,146 @@ class DummyVLAWrapper(VLAWrapper):
         actions[:, 7] = torch.randint(0, 2, (N,), device=self.device).float() * 2.0 - 1.0
 
         return actions
+
+
+class ACTLocalWrapper(VLAWrapper):
+    """
+    LeRobot ACT policy loaded **in-process** (no server).
+
+    可行前提：eval 環境已裝 lerobot **v0.4.x**（py3.11 相容、且用與 checkpoint 相同的
+    processor pipeline 格式）。0.5.2 訓出的 checkpoint 經實測可由 0.4.4 loader 載入。
+    → 取代 ACTServerWrapper 的 socket 橋接，省去跨進程開銷與額外終端。
+
+    輸入/輸出與 ACTServerWrapper 相同：
+        送 state(joint_pos,joint_vel) + overhead/wrist RGB → 回 (N,8) IK-Abs action。
+    一樣建議 --num_envs 1（ACT chunk queue reset 是整批、無 per-env）。
+    """
+
+    def __init__(
+        self,
+        model_path: str,
+        device: str = "cuda:0",
+        state_keys: tuple[str, ...] = ("joint_pos", "joint_vel"),
+    ):
+        from pathlib import Path
+
+        from lerobot.policies.act.modeling_act import ACTPolicy
+        from lerobot.policies.factory import make_pre_post_processors
+
+        if model_path is None:
+            raise ValueError("--model_path is required when --policy act")
+        mp = str(Path(model_path).resolve()) if Path(model_path).exists() else model_path
+
+        self.device = device
+        self.state_keys = list(state_keys)
+        self.policy = ACTPolicy.from_pretrained(mp).to(device).eval()
+        self.pre, self.post = make_pre_post_processors(
+            policy_cfg=self.policy.config,
+            pretrained_path=mp,
+            preprocessor_overrides={"device_processor": {"device": device}},
+        )
+        self.image_keys = list(self.policy.config.image_features)
+        self.exp_state_dim = self.policy.config.input_features["observation.state"].shape[0]
+        self._name2obs = {"overhead": "rgb_overhead", "wrist": "rgb_wrist"}
+        print(f"[ACTLocalWrapper] loaded {mp}")
+        print(f"[ACTLocalWrapper] state_keys={self.state_keys} expect_dim={self.exp_state_dim} "
+              f"images={self.image_keys}")
+
+    def predict_action(self, obs: dict) -> torch.Tensor:
+        parts = []
+        for k in self.state_keys:
+            t = obs[k].to(self.device).float()
+            parts.append(t if t.dim() == 2 else t.unsqueeze(0))
+        state = torch.cat(parts, dim=-1)
+        if state.shape[-1] != self.exp_state_dim:
+            raise ValueError(f"state dim {state.shape[-1]} != model expects {self.exp_state_dim} "
+                             f"(state_keys={self.state_keys})")
+        batch = {"observation.state": state}
+        for key in self.image_keys:
+            name = key.split(".")[-1]
+            img = obs[self._name2obs[name]].to(self.device)
+            if img.dim() == 3:
+                img = img.unsqueeze(0)
+            batch[key] = img.float().permute(0, 3, 1, 2) / 255.0
+
+        act = self.post(self.policy.select_action(self.pre(batch))).to(self.device).float()
+        return _normalize_act(act)
+
+    def reset(self, env_ids: list[int] | None = None) -> None:
+        self.policy.reset()
+
+
+class ACTServerWrapper(VLAWrapper):
+    """
+    LeRobot ACT policy via a socket bridge to act_server.py.
+
+    Why a server (not in-process):
+        lerobot uses py3.12-only syntax and cannot be imported in the Isaac Lab
+        eval env (py3.11). ACT inference therefore runs in a separate process
+        (lerobot env) and we talk to it over localhost with _sockproto.
+
+    Lifecycle:
+        1) (lerobot env)  python eval/act_server.py --model_path <ckpt>/pretrained_model
+        2) (isaaclab env) eval_policy.py --policy act   ← constructs this wrapper
+
+    Sends per step: state components (default joint_pos, joint_vel) + overhead/wrist RGB.
+    Receives: (N, 8) IK-Abs action [x, y, z, qw, qx, qy, qz, gripper].
+
+    Note: ACT keeps an internal action-chunk queue that reset() clears for ALL envs
+    (no per-env reset). Run ACT eval with --num_envs 1 to avoid queue desync.
+    """
+
+    def __init__(
+        self,
+        host: str = "127.0.0.1",
+        port: int = 5556,
+        device: str = "cuda:0",
+        state_keys: tuple[str, ...] = ("joint_pos", "joint_vel"),
+    ):
+        import socket
+
+        from eval._sockproto import recv_msg, send_msg
+
+        self._send = send_msg
+        self._recv = recv_msg
+        self.device = device
+        self.state_keys = list(state_keys)
+
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            self.sock.connect((host, port))
+        except ConnectionRefusedError as e:
+            raise RuntimeError(
+                f"無法連到 ACT server {host}:{port}。請先在 lerobot env 啟動：\n"
+                f"  conda activate lerobot\n"
+                f"  python eval/act_server.py --model_path <ckpt>/pretrained_model"
+            ) from e
+
+        self._send(self.sock, {"cmd": "ping"})
+        info = self._recv(self.sock) or {}
+        print(f"[ACTServerWrapper] connected {host}:{port}  "
+              f"server_state_dim={info.get('state_dim')}  images={info.get('image_keys')}")
+
+    def predict_action(self, obs: dict) -> torch.Tensor:
+        state = {
+            k: obs[k].detach().cpu().numpy().astype("float32")
+            for k in self.state_keys
+        }
+        images = {
+            "overhead": obs["rgb_overhead"].detach().cpu().numpy(),
+            "wrist":    obs["rgb_wrist"].detach().cpu().numpy(),
+        }
+        self._send(self.sock, {"cmd": "predict", "state": state, "images": images})
+        resp = self._recv(self.sock)
+        if not resp or "action" not in resp:
+            raise RuntimeError(f"act_server 回應異常: {resp}")
+
+        act = torch.as_tensor(resp["action"], dtype=torch.float32, device=self.device)
+        return _normalize_act(act)
+
+    def reset(self, env_ids: list[int] | None = None) -> None:
+        self._send(self.sock, {"cmd": "reset"})
+        self._recv(self.sock)
 
 
 class OpenVLAWrapper(VLAWrapper):

@@ -46,8 +46,8 @@ Isaac_sim/
 │   │                              #     joint_pos/vel/torque, object_pos/quat,
 │   │                              #     rgb_overhead/wrist, depth_overhead, contact_l/rfinger
 │   ├── tasks/                     # 各任務（繼承 base，只加自己的場景/事件）
-│   │   ├── push/
-│   │   │   ├── collect_env.py     #   FrankaPushEnvCfg（SM 收集）+ PUSH_CORNER（Goal 2/3）
+│   │   ├── push/                  #   push 走 RL oracle（SM push 已移除）
+│   │   │   ├── __init__.py        #   PUSH_CORNER 桌角目標常數（RL reward/eval 共用）
 │   │   │   ├── eval_env.py        #   FrankaPushVLAEvalEnvCfg（ACT eval）
 │   │   │   └── rl/                #   push RL oracle 子系統（PPO teacher）
 │   │   │       ├── action.py      #     PlanarPushActionCfg (x,y,yaw)
@@ -62,8 +62,8 @@ Isaac_sim/
 │       └── two_box_table_env.py   #   TwoBoxTableSceneCfg：純場景（桌 + 兩方塊，無手臂，Goal 1/2）
 │
 ├── controllers/                  # Warp GPU state machine（機器人無關 kernel）
-│   ├── pick_place_cube_sm.py     #   PickAndPlaceSm：REST→…→GRASP→LIFT→…→RETREAT→DONE
-│   └── push_cube_sm.py           #   PushSm：夾爪閉合當推桿，沿桌面把 box1 推向桌角
+│   └── pick_place_cube_sm.py     #   PickAndPlaceSm：REST→…→GRASP→LIFT→…→RETREAT→DONE
+│                                  #   （pick + barrier 共用；push 走 RL，無 SM）
 │
 ├── scripts/                      # pipeline entrypoints（跑資料管線）
 │   ├── collect_demos.py          #   主入口：自動收集示範 → HDF5（--task pick_place|push|barrier）
@@ -141,8 +141,9 @@ Isaac_sim/
 ```bash
 python data/convert_to_lerobot.py \
     --input  datasets/franka_pick_demos/dataset.hdf5 \
-    --output datasets/lerobot/franka_pick_place \
-    --fps    30
+    --output datasets/lerobot/franka_pick_place
+# fps 預設讀 HDF5 的 fps attr（collect 寫入＝實際控制頻率 50）；
+# 舊資料集無此 attr → fallback 30 並警告，請改用新版 collect 重收，或手動 --fps 50。
 
 # 不編碼影片（更快，不需要 imageio）
 python data/convert_to_lerobot.py \

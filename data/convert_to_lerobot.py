@@ -22,8 +22,8 @@
 # 使用方式：
 #   python data/convert_to_lerobot.py \
 #       --input  datasets/franka_pick_demos/dataset.hdf5 \
-#       --output datasets/lerobot/franka_pick_place \
-#       --fps    30
+#       --output datasets/lerobot/franka_pick_place
+#   # fps 預設讀 HDF5 的 fps attr（collect 寫入＝實際控制頻率 50）；舊集無此 attr 會 fallback 30 並警告
 #
 # 相依套件（在 lerobot conda env 中執行）：
 #   pip install h5py
@@ -109,17 +109,20 @@ def read_hdf5_demo(h5_data_group, demo_name: str) -> dict:
 def convert(
     input_hdf5: str,
     output_dir: str,
-    fps: int = 30,
+    fps: int | None = None,
     use_videos: bool = True,
     task_name: str = DEFAULT_TASK_NAME,
     robot_type: str = "franka",
+    state_keys: list[str] | None = None,
+    use_depth: bool = True,
+    success_only: bool = True,
 ):
     """轉換 Isaac Lab HDF5 → LeRobot v3.0 格式（使用 LeRobot API）。
 
     Args:
         input_hdf5:  輸入 HDF5 路徑（RecorderManager 輸出）
         output_dir:  輸出目錄（不可已存在）
-        fps:         video/parquet 幀率（應與 env decimation 一致）
+        fps:         video/parquet 幀率；None=讀 HDF5 的 fps attr（collect 寫入＝1/control_dt=50），讀不到 fallback 30
         use_videos:  True = 編碼 MP4；False = 跳過影像（快速測試用）
         task_name:   每個 frame 的語言任務字串（pick_place / push / barrier...）
         robot_type:  LeRobot metadata 的 robot_type 標籤
@@ -135,18 +138,30 @@ def convert(
         n_episodes = len(demo_names)
         print(f"[convert] 讀取 {n_episodes} 個 episodes from {input_hdf5}")
 
+        # ── 17-A：fps 預設讀 HDF5 attr（collect 寫入的實際控制頻率），讀不到才 fallback ──
+        if fps is None:
+            fps = int(data_grp.attrs.get("fps", 0)) or 0
+            if fps:
+                print(f"[convert] fps 讀自 HDF5 attrs = {fps}")
+            else:
+                fps = 30
+                print("[convert] ⚠️ HDF5 無 fps attr（舊版 collect 收的）→ fallback fps=30；"
+                      "建議用新版 collect 重收，或手動 --fps 指定實際控制頻率（本專案=50）。")
+
         # ── 讀第一個 episode 推斷維度 ─────────────────────────────────────────
         first_demo = read_hdf5_demo(data_grp, demo_names[0])
         first_obs  = first_demo.get("obs", {})
-        # state 由實際存在的 key 依 OBS_STATE_KEYS 順序串接；names 動態生成（每維一個名稱）
-        state_keys  = _present_state_keys(first_obs)
+        # state 由實際存在的 key 依指定順序串接；預設用全集 OBS_STATE_KEYS，
+        # 可用 --state-keys 收斂（例：lean = joint_pos,joint_vel，對齊 eval obs_adapter）。
+        active_state_keys = state_keys or OBS_STATE_KEYS
+        state_keys  = [k for k in active_state_keys if k in first_obs]
         state_names = [
             f"{k}_{i}" for k in state_keys for i in range(first_obs[k].shape[1])
         ]
         obs_state_dim = len(state_names) if state_names else 1
         action_dim    = first_demo["actions"].shape[1] if "actions" in first_demo else 8
-        has_depth     = DEPTH_KEY in first_obs
-        print(f"[convert] state keys = {state_keys}  (dim={obs_state_dim})")
+        has_depth     = (DEPTH_KEY in first_obs) and use_depth
+        print(f"[convert] state keys = {state_keys}  (dim={obs_state_dim})  depth={'on' if has_depth else 'off'}")
 
         # ── Features spec（不含 DEFAULT_FEATURES，API 自動加入）──────────────
         # DEFAULT_FEATURES = timestamp, frame_index, episode_index, index, task_index
@@ -190,6 +205,11 @@ def convert(
         for ep_idx, demo_name in enumerate(demo_names):
             demo = read_hdf5_demo(data_grp, demo_name)
             T    = demo["num_samples"]
+
+            # 17-D：預設只轉成功 demo（collect 為 EXPORT_SUCCEEDED_ONLY，現況全 True；防呆混合集）
+            if success_only and not demo.get("success", False):
+                print(f"  [skip] {demo_name}: success=False")
+                continue
 
             if T == 0:
                 print(f"  [skip] {demo_name}: empty episode")
@@ -235,10 +255,18 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Convert Isaac Lab HDF5 → LeRobot v3.0 format")
     parser.add_argument("--input",     type=str, required=True, help="Input HDF5 path")
     parser.add_argument("--output",    type=str, required=True, help="Output LeRobot directory")
-    parser.add_argument("--fps",       type=int, default=30,    help="Dataset FPS")
+    parser.add_argument("--fps",       type=int, default=None,
+                        help="Dataset FPS；預設讀 HDF5 的 fps attr（collect 寫入的實際控制頻率，本專案=50），讀不到 fallback 30")
     parser.add_argument("--no_video",  action="store_true",     help="Skip video encoding (faster debug)")
     parser.add_argument("--task_name", type=str, default=DEFAULT_TASK_NAME, help="Per-frame language task string")
     parser.add_argument("--robot_type", type=str, default="franka", help="LeRobot robot_type metadata tag")
+    parser.add_argument("--state_keys", type=str, default=None,
+                        help="逗號分隔的 obs state key（依此順序串接）；預設全集。"
+                             "lean 對齊 eval：--state_keys joint_pos,joint_vel")
+    parser.add_argument("--no_depth", action="store_true",
+                        help="不輸出 depth 影像（lean / 對齊 eval obs_adapter 時用）")
+    parser.add_argument("--keep_failed", action="store_true",
+                        help="保留非成功 demo（預設只轉 success=True；防呆混合集）")
     args = parser.parse_args()
 
     convert(
@@ -248,4 +276,7 @@ if __name__ == "__main__":
         use_videos = not args.no_video,
         task_name  = args.task_name,
         robot_type = args.robot_type,
+        state_keys = [k.strip() for k in args.state_keys.split(",")] if args.state_keys else None,
+        use_depth  = not args.no_depth,
+        success_only = not args.keep_failed,
     )

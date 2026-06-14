@@ -33,12 +33,16 @@ import argparse
 from isaaclab.app import AppLauncher
 
 parser = argparse.ArgumentParser(description="Scripted demo collection for Franka pick-and-place")
-parser.add_argument("--task",       type=str, default="pick_place", choices=["pick_place", "push", "barrier"],
+parser.add_argument("--task",       type=str, default="pick_place", choices=["pick_place", "barrier"],   # push 走 RL oracle → scripts/collect_push_rl_demos.py
                     help="Which task to collect")
 parser.add_argument("--num_demos",  type=int, default=50,            help="Target number of successful demos")
 parser.add_argument("--output_dir", type=str, default=None,          help="HDF5 export directory (default: datasets/franka_<task>_demos)")
 parser.add_argument("--max_steps",  type=int, default=600,           help="Max steps per episode before timeout")
 parser.add_argument("--num_envs", type=int, default=1, help="Number of environments to simulate.")
+parser.add_argument("--seed", type=int, default=None,
+                    help="隨機種子（cube init DR 可重現；不設則每次不同）")
+parser.add_argument("--force", action="store_true",
+                    help="輸出 dir 已有 dataset.hdf5 時仍繼續（預設：警告並中止，避免靜默混入不同設定的 demo）")
 
 AppLauncher.add_app_launcher_args(parser)
 args_cli = parser.parse_args()
@@ -52,29 +56,29 @@ import gymnasium as gym
 
 
 def main():
+    import os
     task = args_cli.task
     num_envs = args_cli.num_envs
     output_dir = args_cli.output_dir or f"datasets/franka_{task}_demos"
 
-    # ── 依任務挑選 task scene（皆共用 FrankaBaseEnvCfg 機械臂/感測）+ 狀態機 ──
-    if task == "push":
-        from envs.tasks.push.collect_env import FrankaPushEnvCfg, PUSH_CORNER
-        from controllers.push_cube_sm import PushSm
-        env_cfg = FrankaPushEnvCfg()
-    elif task == "barrier":
-        from envs.tasks.barrier.collect_env import (
-            FrankaBarrierEnvCfg, BARRIER_PLACE_TARGET,
-            BARRIER_LIFT_HEIGHT, BARRIER_APPROACH_HEIGHT, BARRIER_RETREAT_POS,
-        )
-        from controllers.pick_place_cube_sm import PickAndPlaceSm
-        env_cfg = FrankaBarrierEnvCfg()
-    else:  # pick_place
-        from envs.base.franka_base_env import FrankaPickVLAEnvCfg
-        from controllers.pick_place_cube_sm import PickAndPlaceSm
-        env_cfg = FrankaPickVLAEnvCfg()
+    # ── 17-C：輸出覆寫護欄（避免把不同 seed/DR 設定的 demo 靜默混進同一集）──
+    hdf5_path = os.path.join(output_dir, "dataset.hdf5")
+    if os.path.exists(hdf5_path) and not args_cli.force:
+        print(f"[collect_demos] ⚠️  {hdf5_path} 已存在。"
+              f"加 --force 覆寫，或換 --output_dir 寫新集。中止以免混資料。")
+        return
+
+    # ── 依任務取 preset（env+SM+target+success 單一事實來源）；env cfg 此時才 import（AppLauncher 後）──
+    from envs.tasks.task_presets import get_preset, compute_success
+    preset = get_preset(task)
+    env_cfg = preset.make_env_cfg()
 
     env_cfg.scene.num_envs = num_envs
     env_cfg.sim.device = args_cli.device
+    # ── 17-B：可重現性（cube init DR）。不設則沿用 env 預設（每次不同）──
+    if args_cli.seed is not None:
+        env_cfg.seed = args_cli.seed
+        torch.manual_seed(args_cli.seed)
     # 讓 CLI 決定匯出路徑（避免覆蓋既有資料；不同任務各自輸出）
     env_cfg.recorders.dataset_export_dir_path = output_dir
 
@@ -91,28 +95,9 @@ def main():
     ee_frame = env.unwrapped.scene["ee_frame"]
 
     dt = env_cfg.sim.dt * env_cfg.decimation
-    if task == "push":
-        # 推擠終點 = 桌角；成功 = box2 抵達桌角
-        target = torch.tensor(PUSH_CORNER, device=device).repeat(num_envs, 1)
-        sm = PushSm(dt, num_envs, device, position_threshold=0.015)
-        success_threshold = 0.08   # box2 與桌角距離門檻 (m)
-    elif task == "barrier":
-        # 放置目標在屏障另一側；加高 lift/approach 讓方塊在高處橫越屏障後才下降
-        target = torch.tensor(BARRIER_PLACE_TARGET, device=device).repeat(num_envs, 1)
-        sm = PickAndPlaceSm(
-            dt, num_envs, device,
-            position_threshold=0.01,
-            lift_height=BARRIER_LIFT_HEIGHT,
-            approach_height=BARRIER_APPROACH_HEIGHT,
-            retreat_pos=BARRIER_RETREAT_POS,
-        )
-        success_threshold = 0.12   # 方塊抵達另一側目標的距離門檻 (m)
-    else:
-        target = torch.zeros((num_envs, 3), device=device)
-        target[:, 0] = 0.5    # 桌前方 0.5 m
-        target[:, 1] = 0.2    # 右側 0.2 m
-        target[:, 2] = 0.02   # 桌面高度
-        sm = PickAndPlaceSm(dt, num_envs, device, position_threshold=0.01)
+    # SM 需真實 device（gym.make 後）+ dt；target/success 由 preset 提供（單一事實來源）
+    sm     = preset.make_sm(dt, num_envs, device)
+    target = preset.collect_target(num_envs, device)
 
     print(f"[collect_demos] 任務: {task}")
     print(f"[collect_demos] 目標: {args_cli.num_demos} 個成功 demo")
@@ -152,20 +137,8 @@ def main():
             if done_mask.any():
                 done_ids = done_mask.nonzero(as_tuple=False).squeeze(-1)
 
-                # ⑤a 計算每個 env 的成功旗標（依任務）
-                if task == "push":
-                    # push 成功 = box2 抵達桌角
-                    box2_pos = env.unwrapped.scene["object2"].data.root_pos_w - env.unwrapped.scene.env_origins
-                    dist2 = torch.norm(box2_pos - target, dim=-1)
-                    success_all = dist2 < success_threshold
-                elif task == "barrier":
-                    # barrier 成功 = 方塊越過屏障、抵達另一側放置目標
-                    obj_pos = env.unwrapped.scene["object"].data.root_pos_w - env.unwrapped.scene.env_origins
-                    dist = torch.norm(obj_pos - target, dim=-1)
-                    success_all = dist < success_threshold
-                else:
-                    # pick 成功 = SM 走完整個流程
-                    success_all = sm.is_done()
+                # ⑤a 計算每個 env 的成功旗標（依 preset 的 success_metric/threshold）
+                success_all = compute_success(preset, env, sm, target)
 
                 for env_id in done_ids:
                     env_id = env_id.item()
@@ -210,6 +183,18 @@ def main():
     print(f"{'='*55}")
 
     env.close()
+
+    # ── 17-A：把實際控制頻率寫進 HDF5（convert 讀它，避免 fps 寫死 30）──
+    #   dt = sim.dt * decimation = 0.01 * 2 = 0.02s → fps = 50（env 改 decimation 自動跟著對）
+    fps = round(1.0 / dt)
+    try:
+        import h5py
+        with h5py.File(hdf5_path, "a") as f:
+            f["data"].attrs["fps"] = int(fps)
+            f["data"].attrs["control_dt"] = float(dt)
+        print(f"[collect_demos] control_dt={dt:.4f}s → fps={fps}（已寫入 HDF5 data attrs）")
+    except Exception as e:
+        print(f"[collect_demos] ⚠️ 寫入 fps attr 失敗：{e}（convert 端會 fallback）")
 
 
 if __name__ == "__main__":
