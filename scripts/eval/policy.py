@@ -30,19 +30,13 @@ parser.add_argument(
     "--policy",
     type=str,
     default="dummy",
-    choices=["dummy", "openvla", "act", "act_server"],
-    help="Policy to evaluate. act=in-process（需 eval env 裝 lerobot v0.4.x）；"
-         "act_server=socket 橋接（後備，需另起 act_server.py）",
+    choices=["dummy", "openvla", "act"],
+    help="Policy to evaluate. act=in-process ACT（需 eval env 裝 lerobot v0.4.x）",
 )
 
 # ACT in-process（--policy act）：用 --model_path 指 checkpoint 的 pretrained_model 目錄
-# ACT server（--policy act_server）：用下面 host/port 連 act_server.py
-parser.add_argument("--act_host", type=str, default="127.0.0.1",
-                    help="[act_server] act_server.py host")
-parser.add_argument("--act_port", type=int, default=5556,
-                    help="[act_server] act_server.py port")
 parser.add_argument("--act_state_keys", type=str, default="joint_pos,joint_vel",
-                    help="[act/act_server] obs state 串接順序（須與訓練資料一致）")
+                    help="[act] obs state 串接順序（須與訓練資料一致）")
 parser.add_argument("--n_action_steps", type=int, default=None,
                     help="[act] ACT 每次推論執行幾步才 replan（≤chunk_size=100）；"
                          "不給=沿用 checkpoint(100,≈open-loop)。降到 25/10 提高 replan 頻率拉 SR（免重訓，見 note 12 §B）")
@@ -104,7 +98,7 @@ sim_app = app_launcher.app
 # ── AppLauncher 之後才能 import ─────────────────────────────────────────────────
 import gymnasium as gym
 
-from eval.vla_wrapper import ACTLocalWrapper, ACTServerWrapper, DummyVLAWrapper, OpenVLAWrapper
+from eval.vla_wrapper import ACTLocalWrapper, DummyVLAWrapper, OpenVLAWrapper
 from eval.eval_runner import EvalRunner
 from envs.tasks.task_presets import get_preset   # per-task eval 場景 + 成功規格（單一事實來源）
 
@@ -120,15 +114,6 @@ def _make_policy(args) -> "VLAWrapper":
             device=args.device,
             state_keys=tuple(k.strip() for k in args.act_state_keys.split(",")),
             n_action_steps=args.n_action_steps,
-        )
-
-    if args.policy == "act_server":
-        # socket 橋接（後備：當 eval env 無法 import lerobot 時）
-        return ACTServerWrapper(
-            host=args.act_host,
-            port=args.act_port,
-            device=args.device,
-            state_keys=tuple(k.strip() for k in args.act_state_keys.split(",")),
         )
 
     if args.policy == "openvla":

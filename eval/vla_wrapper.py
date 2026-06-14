@@ -124,9 +124,9 @@ class ACTLocalWrapper(VLAWrapper):
 
     可行前提：eval 環境已裝 lerobot **v0.4.x**（py3.11 相容、且用與 checkpoint 相同的
     processor pipeline 格式）。0.5.2 訓出的 checkpoint 經實測可由 0.4.4 loader 載入。
-    → 取代 ACTServerWrapper 的 socket 橋接，省去跨進程開銷與額外終端。
+    → 直接在 eval 進程內載 ACT，無跨進程 / socket 開銷（已移除 server 後備）。
 
-    輸入/輸出與 ACTServerWrapper 相同：
+    輸入/輸出：
         送 state(joint_pos,joint_vel) + overhead/wrist RGB → 回 (N,8) IK-Abs action。
     一樣建議 --num_envs 1（ACT chunk queue reset 是整批、無 per-env）。
     """
@@ -191,79 +191,6 @@ class ACTLocalWrapper(VLAWrapper):
 
     def reset(self, env_ids: list[int] | None = None) -> None:
         self.policy.reset()
-
-
-class ACTServerWrapper(VLAWrapper):
-    """
-    LeRobot ACT policy via a socket bridge to act_server.py.
-
-    Why a server (not in-process):
-        lerobot uses py3.12-only syntax and cannot be imported in the Isaac Lab
-        eval env (py3.11). ACT inference therefore runs in a separate process
-        (lerobot env) and we talk to it over localhost with _sockproto.
-
-    Lifecycle:
-        1) (lerobot env)  python eval/act_server.py --model_path <ckpt>/pretrained_model
-        2) (isaaclab env) eval_policy.py --policy act   ← constructs this wrapper
-
-    Sends per step: state components (default joint_pos, joint_vel) + overhead/wrist RGB.
-    Receives: (N, 8) IK-Abs action [x, y, z, qw, qx, qy, qz, gripper].
-
-    Note: ACT keeps an internal action-chunk queue that reset() clears for ALL envs
-    (no per-env reset). Run ACT eval with --num_envs 1 to avoid queue desync.
-    """
-
-    def __init__(
-        self,
-        host: str = "127.0.0.1",
-        port: int = 5556,
-        device: str = "cuda:0",
-        state_keys: tuple[str, ...] = ("joint_pos", "joint_vel"),
-    ):
-        import socket
-
-        from eval._sockproto import recv_msg, send_msg
-
-        self._send = send_msg
-        self._recv = recv_msg
-        self.device = device
-        self.state_keys = list(state_keys)
-
-        self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        try:
-            self.sock.connect((host, port))
-        except ConnectionRefusedError as e:
-            raise RuntimeError(
-                f"無法連到 ACT server {host}:{port}。請先在 lerobot env 啟動：\n"
-                f"  conda activate lerobot\n"
-                f"  python eval/act_server.py --model_path <ckpt>/pretrained_model"
-            ) from e
-
-        self._send(self.sock, {"cmd": "ping"})
-        info = self._recv(self.sock) or {}
-        print(f"[ACTServerWrapper] connected {host}:{port}  "
-              f"server_state_dim={info.get('state_dim')}  images={info.get('image_keys')}")
-
-    def predict_action(self, obs: dict) -> torch.Tensor:
-        state = {
-            k: obs[k].detach().cpu().numpy().astype("float32")
-            for k in self.state_keys
-        }
-        images = {
-            "overhead": obs["rgb_overhead"].detach().cpu().numpy(),
-            "wrist":    obs["rgb_wrist"].detach().cpu().numpy(),
-        }
-        self._send(self.sock, {"cmd": "predict", "state": state, "images": images})
-        resp = self._recv(self.sock)
-        if not resp or "action" not in resp:
-            raise RuntimeError(f"act_server 回應異常: {resp}")
-
-        act = torch.as_tensor(resp["action"], dtype=torch.float32, device=self.device)
-        return _normalize_act(act)
-
-    def reset(self, env_ids: list[int] | None = None) -> None:
-        self._send(self.sock, {"cmd": "reset"})
-        self._recv(self.sock)
 
 
 class OpenVLAWrapper(VLAWrapper):
