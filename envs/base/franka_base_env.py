@@ -22,7 +22,7 @@ import isaaclab.sim as sim_utils
 
 from isaaclab.envs.mdp.recorders import ActionStateRecorderManagerCfg
 from isaaclab.managers.recorder_manager import DatasetExportMode
-from envs.custom_recorders import PreStepStructuredObsRecorderCfg
+from envs.base.recorders import PreStepStructuredObsRecorderCfg
 
 
 def _overhead_camera_cfg(with_depth: bool) -> TiledCameraCfg:

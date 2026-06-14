@@ -58,18 +58,18 @@ def main():
 
     # ── 依任務挑選 task scene（皆共用 FrankaBaseEnvCfg 機械臂/感測）+ 狀態機 ──
     if task == "push":
-        from envs.franka_push_env import FrankaPushEnvCfg, PUSH_CORNER
+        from envs.tasks.push.collect_env import FrankaPushEnvCfg, PUSH_CORNER
         from controllers.push_cube_sm import PushSm
         env_cfg = FrankaPushEnvCfg()
     elif task == "barrier":
-        from envs.franka_barrier_env import (
+        from envs.tasks.barrier.collect_env import (
             FrankaBarrierEnvCfg, BARRIER_PLACE_TARGET,
             BARRIER_LIFT_HEIGHT, BARRIER_APPROACH_HEIGHT, BARRIER_RETREAT_POS,
         )
         from controllers.pick_place_cube_sm import PickAndPlaceSm
         env_cfg = FrankaBarrierEnvCfg()
     else:  # pick_place
-        from envs.franka_base_env import FrankaPickVLAEnvCfg
+        from envs.base.franka_base_env import FrankaPickVLAEnvCfg
         from controllers.pick_place_cube_sm import PickAndPlaceSm
         env_cfg = FrankaPickVLAEnvCfg()
 

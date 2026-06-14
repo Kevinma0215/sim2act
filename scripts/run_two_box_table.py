@@ -39,7 +39,7 @@ import isaaclab.sim as sim_utils  # noqa: E402
 from isaaclab.sim import SimulationContext  # noqa: E402
 from isaaclab.scene import InteractiveScene  # noqa: E402
 
-from envs.two_box_table_env import TwoBoxTableSceneCfg  # noqa: E402
+from envs.scenes.two_box_table_env import TwoBoxTableSceneCfg  # noqa: E402
 
 
 def main():

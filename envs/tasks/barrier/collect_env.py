@@ -21,7 +21,7 @@ from isaaclab.utils import configclass
 from isaaclab.assets import AssetBaseCfg
 import isaaclab.sim as sim_utils
 
-from envs.franka_base_env import FrankaBaseEnvCfg
+from envs.base.franka_base_env import FrankaBaseEnvCfg
 
 # ── 場景高度（與 two_box_table_env / franka_push_env 一致）──────────────────────
 TABLE_TOP_Z = 0.03        # SeattleLabTable 頂面高度（env-local）
@@ -37,9 +37,18 @@ BARRIER_SIZE = (0.40, 0.01, BARRIER_HEIGHT)
 BARRIER_POS = (0.50, 0.0, TABLE_TOP_Z + BARRIER_HEIGHT / 2.0)
 
 # ── pick / place 位置（env-local frame）────────────────────────────────────────
-# 方塊起點在 -y 側，放置目標在 +y 側（越過屏障）。
-BARRIER_PICK_POS = (0.50, -0.18, BOX_REST_Z)
-BARRIER_PLACE_TARGET = (0.50, 0.18, BOX_REST_Z)
+# 方塊起點在 +y 側，放置目標固定在 -y 側（越過屏障）。
+# 翻邊設計（D8 更新）：原本 pick 在 -y，但收集時 oracle 易撞牆。改成 cube init 在 +y
+# 側、target 固定在 -y 側，並把 cube 起點再拉遠離牆（y 中心 0.20）增加抓取淨空。
+# 注意：base 在 y=0、屏障亦在 y=0，左右鏡像對稱——翻邊的助益主要來自 IK 冗餘解差異
+# 與更大的離牆淨空；若橫越掃牆仍嚴重，需走「base 旁開放走廊」waypoint 或 cuRobo。
+BARRIER_PICK_POS = (0.50, 0.25, BOX_REST_Z)
+BARRIER_PLACE_TARGET = (0.50, -0.25, BOX_REST_Z)
+
+# Cube init 隨機化範圍（相對 BARRIER_PICK_POS 的偏移；D8 寬 init）：
+#   x ∈ [0.37,0.63]（在屏障 x 跨度內 → 必須越過）；y ∈ [+0.18,+0.32]（+y 抓取側、離牆夠遠）。
+# 收集 env 與 eval env **共用此常數**，確保分布一致（避免漂移）。
+BARRIER_INIT_POSE_RANGE = {"x": (-0.13, 0.13), "y": (-0.07, 0.07), "z": (0.0, 0.0)}
 
 # ── 給 PickAndPlaceSm 的越障參數（由 collect_demos 傳入）────────────────────────
 # lift_height：抓取後抬升到的高度（> 屏障頂 + 方塊 + 淨空）。
@@ -49,36 +58,42 @@ BARRIER_PLACE_TARGET = (0.50, 0.18, BOX_REST_Z)
 #   屏障頂 = TABLE_TOP_Z + BARRIER_HEIGHT = 0.33；橫越路徑最低點 ≈ 0.41（淨空 ~0.08 m）。
 BARRIER_LIFT_HEIGHT = 0.50
 BARRIER_APPROACH_HEIGHT = 0.32
-BARRIER_RETREAT_POS = (0.50, 0.20, 0.45)
+# 退回點設在放置側（-y）高處，避免回程又越過屏障。
+BARRIER_RETREAT_POS = (0.50, -0.22, 0.45)
+
+
+def apply_barrier_scene(cfg) -> None:
+    """把 barrier 場景設定套到任一 Franka cfg（收集 env 與 eval env 共用，單一事實來源）。
+
+    做三件事：
+      1. cube 起點 = BARRIER_PICK_POS（+y 抓取側）
+      2. cube init 隨機化 = BARRIER_INIT_POSE_RANGE（D8 寬 init）
+      3. 加 barrier 靜態碰撞牆（AssetBaseCfg，只有碰撞、不受重力）
+
+    放置目標 BARRIER_PLACE_TARGET 固定在 -y，由 collect/eval 腳本傳入（非 env 層）。
+    """
+    cfg.scene.object.init_state.pos = BARRIER_PICK_POS
+    cfg.events.reset_object_position.params["pose_range"] = dict(BARRIER_INIT_POSE_RANGE)
+    cfg.scene.barrier = AssetBaseCfg(
+        prim_path="{ENV_REGEX_NS}/Barrier",
+        spawn=sim_utils.CuboidCfg(
+            size=BARRIER_SIZE,
+            collision_props=sim_utils.CollisionPropertiesCfg(),
+            visual_material=sim_utils.PreviewSurfaceCfg(
+                diffuse_color=(0.6, 0.6, 0.65), metallic=0.1,
+            ),
+        ),
+        init_state=AssetBaseCfg.InitialStateCfg(pos=BARRIER_POS, rot=(1.0, 0.0, 0.0, 0.0)),
+    )
 
 
 @configclass
 class FrankaBarrierEnvCfg(FrankaBaseEnvCfg):
-    """Goal 4：越過屏障的 pick-and-place task。"""
+    """Goal 4：越過屏障的 pick-and-place task（收集層：含 recorder/contact）。"""
 
     def __post_init__(self):
         super().__post_init__()
-
-        # ── 方塊起點：屏障的 -y 側 ─────────────────────────────────────────────
-        self.scene.object.init_state.pos = BARRIER_PICK_POS
-
-        # ── 收斂方塊隨機化，維持在 -y 側、遠離屏障，確保可重現的可抓取起點 ─────
-        self.events.reset_object_position.params["pose_range"] = {
-            "x": (-0.04, 0.04), "y": (-0.03, 0.03), "z": (0.0, 0.0),
-        }
-
-        # ── 屏障：靜態碰撞牆（只有碰撞，無 rigid_props → 不受重力、不可移動）─────
-        self.scene.barrier = AssetBaseCfg(
-            prim_path="{ENV_REGEX_NS}/Barrier",
-            spawn=sim_utils.CuboidCfg(
-                size=BARRIER_SIZE,
-                collision_props=sim_utils.CollisionPropertiesCfg(),
-                visual_material=sim_utils.PreviewSurfaceCfg(
-                    diffuse_color=(0.6, 0.6, 0.65), metallic=0.1,
-                ),
-            ),
-            init_state=AssetBaseCfg.InitialStateCfg(pos=BARRIER_POS, rot=(1.0, 0.0, 0.0, 0.0)),
-        )
+        apply_barrier_scene(self)
 
 
 def barrier_collision_cuboids(include_table: bool = True) -> list[dict]:

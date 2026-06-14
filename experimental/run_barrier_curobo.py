@@ -33,7 +33,7 @@ sim_app = app_launcher.app
 import torch
 import gymnasium as gym
 
-from envs.franka_barrier_env import (
+from envs.tasks.barrier.collect_env import (
     FrankaBarrierEnvCfg,
     BARRIER_PLACE_TARGET,
     barrier_collision_cuboids,

@@ -36,19 +36,30 @@ FrankaPickVLAEnvCfg          pick_place_cube_sm.py
 Isaac_sim/
 ├── pyproject.toml                # editable 套件定義（移除 sys.path hack 的關鍵）
 │
-├── envs/                         # 環境 config（繼承鏈，每層只負責一件事）
-│   ├── franka_base_env.py        #   FrankaSensorEnvCfg  (+ overhead RGB-D / wrist RGB)
-│   │                              #     └ FrankaPickVLAEvalEnvCfg  (評估分支，無 recorder)
-│   │                              #   FrankaBaseEnvCfg    (+ contact 感測 + RecorderManager)
-│   │                              #     └ FrankaPickVLAEnvCfg      (pick-and-place)
-│   ├── franka_push_env.py        #   FrankaPushEnvCfg：繼承 FrankaBaseEnvCfg，加第二顆方塊
-│   │                              #     (Goal 2/3：用 box1 把 box2 推向桌角 PUSH_CORNER)
-│   ├── franka_barrier_env.py     #   FrankaBarrierEnvCfg：繼承 FrankaBaseEnvCfg，加靜態屏障牆
-│   │                              #     (Goal 4：把方塊從 -y 側抓起，越過屏障放到 +y 側)
-│   ├── two_box_table_env.py      #   TwoBoxTableSceneCfg：純場景（桌 + 兩方塊，無手臂）
-│   └── custom_recorders.py       #   PreStepStructuredObsRecorder → 結構化 obs/
-│                                  #     joint_pos/vel/torque, object_pos/quat,
-│                                  #     rgb_overhead/wrist, depth_overhead, contact_l/rfinger
+├── envs/                         # 環境 config（base / tasks / scenes 分層）
+│   ├── base/                      # 共用基底（繼承鏈，每層只負責一件事）
+│   │   ├── franka_base_env.py     #   FrankaSensorEnvCfg  (+ overhead RGB-D / wrist RGB)
+│   │   │                          #     └ FrankaPickVLAEvalEnvCfg  (評估分支，無 recorder)
+│   │   │                          #   FrankaBaseEnvCfg    (+ contact 感測 + RecorderManager)
+│   │   │                          #     └ FrankaPickVLAEnvCfg      (pick-and-place)
+│   │   └── recorders.py           #   PreStepStructuredObsRecorder → 結構化 obs/
+│   │                              #     joint_pos/vel/torque, object_pos/quat,
+│   │                              #     rgb_overhead/wrist, depth_overhead, contact_l/rfinger
+│   ├── tasks/                     # 各任務（繼承 base，只加自己的場景/事件）
+│   │   ├── push/
+│   │   │   ├── collect_env.py     #   FrankaPushEnvCfg（SM 收集）+ PUSH_CORNER（Goal 2/3）
+│   │   │   ├── eval_env.py        #   FrankaPushVLAEvalEnvCfg（ACT eval）
+│   │   │   └── rl/                #   push RL oracle 子系統（PPO teacher）
+│   │   │       ├── action.py      #     PlanarPushActionCfg (x,y,yaw)
+│   │   │       ├── mdp.py         #     push 專用 obs/reward 函式
+│   │   │       ├── train_env.py   #     FrankaPushRLEnvCfg（4096 env，無相機）
+│   │   │       ├── collect_env.py #     FrankaPushRLCollectEnvCfg（用 policy 收 demo）
+│   │   │       └── ppo_cfg.py     #     PushPPORunnerCfg（rsl_rl 超參）
+│   │   └── barrier/
+│   │       ├── collect_env.py     #   FrankaBarrierEnvCfg + apply_barrier_scene（Goal 4）
+│   │       └── eval_env.py        #   FrankaBarrierVLAEvalEnvCfg（ACT eval）
+│   └── scenes/
+│       └── two_box_table_env.py   #   TwoBoxTableSceneCfg：純場景（桌 + 兩方塊，無手臂，Goal 1/2）
 │
 ├── controllers/                  # Warp GPU state machine（機器人無關 kernel）
 │   ├── pick_place_cube_sm.py     #   PickAndPlaceSm：REST→…→GRASP→LIFT→…→RETREAT→DONE
@@ -173,7 +184,7 @@ HDF5 輸出（各自輸出到 `datasets/franka_<task>_demos/`）：
 
 > **Barrier 越障原理**：屏障是 y=0 的一道靜態牆，高度 ≈ 1/3 手臂高（`BARRIER_HEIGHT`）。
 > 越障靠的是把共用 `PickAndPlaceSm` 的 `lift_height` / `approach_height` 調高
-> （見 `envs/franka_barrier_env.py` 常數），讓方塊在高處水平橫越屏障，之後才在另一側
+> （見 `envs/tasks/barrier/collect_env.py` 常數），讓方塊在高處水平橫越屏障，之後才在另一側
 > 垂直下降放置——不需另寫狀態機。屏障變高時，請一併調高這兩個高度以維持越障淨空。
 
 ### （選用）Experimental：cuRobo collision-aware 越障

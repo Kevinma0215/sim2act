@@ -20,7 +20,8 @@ lerobot = ["pandas", "pyarrow", "imageio[ffmpeg]"]
 # 點雲視覺化工具
 viz = ["open3d"]
 
-[tool.setuptools]
-# flat layout：直接把既有頂層資料夾登記為 import 套件。
-# 安裝後 `from envs...` / `from eval...` 等不再需要 sys.path hack。
-packages = ["envs", "controllers", "eval", "data", "experimental"]
+[tool.setuptools.packages.find]
+# 自動探索（含子套件 envs.base / envs.tasks.push.rl / envs.scenes ...）。
+# 安裝後 `from envs...` / `from eval...` 等不再需要 sys.path hack；
+# 之後新增 task 子資料夾會被自動收錄，不必再手動維護清單。
+include = ["envs*", "controllers*", "eval*", "data*", "experimental*"]
