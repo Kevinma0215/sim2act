@@ -43,6 +43,9 @@ parser.add_argument("--act_port", type=int, default=5556,
                     help="[act_server] act_server.py port")
 parser.add_argument("--act_state_keys", type=str, default="joint_pos,joint_vel",
                     help="[act/act_server] obs state 串接順序（須與訓練資料一致）")
+parser.add_argument("--n_action_steps", type=int, default=None,
+                    help="[act] ACT 每次推論執行幾步才 replan（≤chunk_size=100）；"
+                         "不給=沿用 checkpoint(100,≈open-loop)。降到 25/10 提高 replan 頻率拉 SR（免重訓，見 note 12 §B）")
 parser.add_argument("--task", type=str, default="pick_place",
                     choices=["pick_place", "barrier", "push"],
                     help="評估任務；push 會自動換 push 場景(含 box2)+桌角目標+鏈式成功判定")
@@ -116,6 +119,7 @@ def _make_policy(args) -> "VLAWrapper":
             model_path=args.model_path,
             device=args.device,
             state_keys=tuple(k.strip() for k in args.act_state_keys.split(",")),
+            n_action_steps=args.n_action_steps,
         )
 
     if args.policy == "act_server":
@@ -146,6 +150,9 @@ def main():
     env_cfg = preset.eval.make_env_cfg()
     env_cfg.scene.num_envs = args_cli.num_envs
     env_cfg.sim.device     = args_cli.device
+    # n_action_steps：CLI 沒給就用 preset 的 per-task 預設（barrier=25 實測甜蜜點；其餘 None=checkpoint 100）
+    if args_cli.n_action_steps is None:
+        args_cli.n_action_steps = preset.eval.n_action_steps
 
     env = gym.make("Isaac-Lift-Cube-Franka-IK-Abs-v0", cfg=env_cfg)
 

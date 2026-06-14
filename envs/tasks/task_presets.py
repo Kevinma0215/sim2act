@@ -27,6 +27,7 @@ class EvalSpec:
     make_env_cfg:         Callable[[], object]          # eval env factory（lazy）
     success_threshold:    float = 0.05
     max_steps:            int   = 300                   # barrier demo ~290 → 需 500，否則必 timeout/0%
+    n_action_steps:       Optional[int] = None          # ACT replan 週期；None=沿用 checkpoint(100,open-loop)
     target_object:        str   = "object"              # push=object2
     require_gripper_open: bool  = True                  # push 推桿恆閉合 → False
     chained_object:       Optional[str] = None          # push=object（box1 須貼 box2）
@@ -99,7 +100,7 @@ def _barrier() -> TaskPreset:
     return TaskPreset(
         place_target=place,
         task_lang="pick the cube over the barrier and place it on the target",
-        eval=EvalSpec(make_eval_env_cfg, success_threshold=0.08, max_steps=500),  # 0.08 & 500 對齊 runbook
+        eval=EvalSpec(make_eval_env_cfg, success_threshold=0.08, max_steps=500, n_action_steps=25),  # 0.08/500/25 實測甜蜜點（55%→80%）
         make_env_cfg=make_env_cfg, make_sm=make_sm,
         collect_success_metric="object_to_target", collect_success_threshold=0.12,
     )

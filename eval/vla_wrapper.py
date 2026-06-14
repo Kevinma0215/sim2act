@@ -136,6 +136,7 @@ class ACTLocalWrapper(VLAWrapper):
         model_path: str,
         device: str = "cuda:0",
         state_keys: tuple[str, ...] = ("joint_pos", "joint_vel"),
+        n_action_steps: int | None = None,
     ):
         from pathlib import Path
 
@@ -149,6 +150,13 @@ class ACTLocalWrapper(VLAWrapper):
         self.device = device
         self.state_keys = list(state_keys)
         self.policy = ACTPolicy.from_pretrained(mp).to(device).eval()
+        # ── B（[[12]] §B）：高頻 replan override（純推論參數，不影響權重）──
+        # 預設 n_action_steps=chunk_size=100 ≈ open-loop；降低 → 提高 replan 頻率、更快修正 covariate shift。
+        # 事後改 config 後須 reset() 清空 action queue，新值才即時生效。
+        if n_action_steps is not None:
+            self.policy.config.n_action_steps = int(n_action_steps)
+            self.policy.reset()
+        self._n_action_steps = self.policy.config.n_action_steps
         self.pre, self.post = make_pre_post_processors(
             policy_cfg=self.policy.config,
             pretrained_path=mp,
@@ -159,7 +167,7 @@ class ACTLocalWrapper(VLAWrapper):
         self._name2obs = {"overhead": "rgb_overhead", "wrist": "rgb_wrist"}
         print(f"[ACTLocalWrapper] loaded {mp}")
         print(f"[ACTLocalWrapper] state_keys={self.state_keys} expect_dim={self.exp_state_dim} "
-              f"images={self.image_keys}")
+              f"images={self.image_keys} n_action_steps={self._n_action_steps}")
 
     def predict_action(self, obs: dict) -> torch.Tensor:
         parts = []
