@@ -1,10 +1,17 @@
 # ── 統一輸出根（所有 generated 產物，不入庫）──
 _out/
 
+# 根目錄散落的 demo 影像（應放 _out/viz/）；root-anchored，不影響子目錄刻意保留的素材
+/*.gif
+/*.webm
+
 # 舊散落輸出（已整合進 _out/，保留 ignore 以防殘留）
 **/debug_images
 **/datasets
 **/results
+# 例外：保留 push 失效分析的證據（log/json/png 屬可復現分析的一部分）
+!experiments/act_push_failure/results/
+!experiments/act_push_failure/results/**
 logs/
 outputs/
 viz_demos/
