@@ -1,0 +1,38 @@
+{
+  "tag": "barrier",
+  "repo_id": "franka_barrier_v1",
+  "episode": 0,
+  "n_frames": 287,
+  "model_path": "/home/kevin786/Workspace/Project/Isaac_sim/_out/act/act_franka_barrier_v1_run_20260613_170049/checkpoints/last/pretrained_model",
+  "E1_teacher_forcing": {
+    "mean_l1_all": 0.006865891627967358,
+    "mean_l1_ee_xy": 0.006371738389134407,
+    "per_dim_l1": {
+      "x": 0.0038728946819901466,
+      "y": 0.008870582096278667,
+      "z": 0.009153932332992554,
+      "qw": 0.0035544470883905888,
+      "qx": 0.00386195071041584,
+      "qy": 4.4816533772973344e-05,
+      "qz": 0.003923902288079262,
+      "grip": 0.021644609048962593
+    }
+  },
+  "E2_camera_ablation": {
+    "normal_mean_xy": [
+      0.499099999666214,
+      0.04619999974966049
+    ],
+    "delta_black_both": 0.12394934892654419,
+    "delta_black_overhead_only": 0.08947701007127762,
+    "delta_black_wrist_only": 0.02693874016404152,
+    "black_both_mean_xy": [
+      0.4235999882221222,
+      0.16259999573230743
+    ],
+    "black_wrist_mean_xy": [
+      0.49380001425743103,
+      0.07590000331401825
+    ]
+  }
+}

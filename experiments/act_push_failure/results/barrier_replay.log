@@ -1,0 +1,26 @@
+[barrier] 載入資料集 franka_barrier_v1 @ /home/kevin786/Workspace/Project/Isaac_sim/_out/datasets/lerobot/franka_barrier_v1（video_backend=pyav）
+[barrier] episode 0: frames [0, 287) 共 287 幀
+Loading weights from local directory
+[ACTLocalWrapper] loaded /home/kevin786/Workspace/Project/Isaac_sim/_out/act/act_franka_barrier_v1_run_20260613_170049/checkpoints/020000/pretrained_model
+[ACTLocalWrapper] state_keys=['joint_pos', 'joint_vel'] expect_dim=18 images=['observation.images.overhead', 'observation.images.wrist'] n_action_steps=1
+
+================ (E1) Teacher-Forcing ================
+幀數=287  整體 mean|pred-rec|=0.0069  EE xy=0.0064
+  [0]    x: 0.0039  (rec 0.000~0.518)
+  [1]    y: 0.0089  (rec -0.250~0.283)
+  [2]    z: 0.0092  (rec 0.000~0.500)
+  [3]   qw: 0.0036  (rec 0.000~1.000)
+  [4]   qx: 0.0039  (rec 0.000~1.000)
+  [5]   qy: 0.0000  (rec 0.000~0.003)
+  [6]   qz: 0.0039  (rec 0.000~0.413)
+  [7] grip: 0.0216  (rec -1.000~1.000)
+
+================ (E2) 逐相機 ablation ================
+  正常        : mean_xy=[0.49900001287460327, 0.04600000008940697]
+  只黑 overhead: |Δ|=0.0895   mean_xy=[0.4779999852180481, 0.041999999433755875]
+  只黑 wrist   : |Δ|=0.0269   mean_xy=[0.49399998784065247, 0.07599999755620956]
+  兩台全黑     : |Δ|=0.1239   mean_xy=[0.42399999499320984, 0.16300000250339508]
+
+  → policy 主要依賴：【overhead】相機
+
+[barrier] 彙總已寫入 /home/kevin786/Workspace/Project/Isaac_sim/experiments/act_push_failure/results/barrier_summary.json

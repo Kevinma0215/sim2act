@@ -48,6 +48,9 @@ parser.add_argument("--act_state_keys", type=str, default="joint_pos,joint_vel",
 parser.add_argument("--n_action_steps", type=int, default=None,
                     help="[act] ACT 每次推論執行幾步才 replan（≤chunk_size=100）；"
                          "不給=沿用 checkpoint(100,≈open-loop)。降到 25/10 提高 replan 頻率拉 SR（免重訓，見 note 12 §B）")
+parser.add_argument("--ablate_camera", type=str, default=None,
+                    choices=["overhead", "wrist"],
+                    help="[act] input ablation：把指定相機影像清零後送進 policy（量測各相機貢獻；不影響權重）")
 parser.add_argument("--task", type=str, default="pick_place",
                     choices=["pick_place", "barrier", "push"],
                     help="評估任務；push 會自動換 push 場景(含 box2)+桌角目標+鏈式成功判定")
@@ -109,10 +112,11 @@ parser.add_argument("--record_video", action="store_true",
                     help="錄製 demo 影片：env 0 的 overhead/wrist（policy obs）+ side（側錄視角）"
                          "各輸出一支 mp4，並產生三視角並排 composite。須搭配 --enable_cameras。"
                          "另：拿掉 --headless 可同時用 live viewport 螢幕錄（approach B）")
-parser.add_argument("--video_dir", type=str, default="_out/eval/videos",
+parser.add_argument("--video_dir", type=str, default="_out/viz/barrier",
                     help="[record_video] 影片輸出資料夾")
-parser.add_argument("--video_fps", type=int, default=30,
-                    help="[record_video] 輸出影片 fps")
+parser.add_argument("--video_fps", type=int, default=None,
+                    help="[record_video] 輸出影片 fps；不給=自動由 control_dt 推導（=1/(sim.dt×decimation)，"
+                         "本專案 50Hz → real-time、與 LeRobot 資料集 fps 一致）。設低於 50 會變慢動作")
 parser.add_argument("--video_max_episodes", type=int, default=3,
                     help="[record_video] 最多錄前幾集（避免產出過多檔案）")
 parser.add_argument("--video_env_id", type=int, default=0,
@@ -143,6 +147,7 @@ def _make_policy(args, preset=None, dt=None, num_envs=None, place_pos=None) -> "
             device=args.device,
             state_keys=tuple(k.strip() for k in args.act_state_keys.split(",")),
             n_action_steps=args.n_action_steps,
+            ablate_camera=args.ablate_camera,
         )
 
     if args.policy == "oracle":
@@ -264,12 +269,15 @@ def main():
         try:
             from eval.video_recorder import VideoRecorder
             tag = f"{args_cli.task}_{args_cli.policy}_scale{args_cli.init_scale:g}"
+            # fps 不給 → 由 control_dt 推導（=1/sm_dt，本專案 50Hz=real-time、對齊資料集 fps）
+            video_fps = args_cli.video_fps if args_cli.video_fps is not None else round(1.0 / sm_dt)
             video_recorder = VideoRecorder(
-                env, env_id=args_cli.video_env_id, fps=args_cli.video_fps,
+                env, env_id=args_cli.video_env_id, fps=video_fps,
                 out_dir=args_cli.video_dir, tag=tag,
                 max_episodes=args_cli.video_max_episodes,
             )
-            print(f"[eval] 🎥 錄影開啟：tag={tag}，前 {args_cli.video_max_episodes} 集 → {args_cli.video_dir}")
+            print(f"[eval] 🎥 錄影開啟：tag={tag}，fps={video_fps}（real-time），"
+                  f"前 {args_cli.video_max_episodes} 集 → {args_cli.video_dir}")
         except Exception as e:
             print(f"[eval] ⚠️ 錄影初始化失敗（{e}）→ 略過錄影（請確認 imageio[ffmpeg] 已裝）")
         # approach B：非 headless 時把 live viewport 視角設成同一個 3/4 側視，方便螢幕錄

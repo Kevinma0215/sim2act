@@ -1,0 +1,30 @@
+[push] 載入資料集 franka_push_rl_v1 @ /home/kevin786/Workspace/Project/Isaac_sim/_out/datasets/lerobot/franka_push_rl_v1（video_backend=pyav）
+[push] episode 0: frames [0, 40) 共 40 幀
+Loading weights from local directory
+[ACTLocalWrapper] loaded /home/kevin786/Workspace/Project/Isaac_sim/_out/act/act_franka_push_rl_v1_run_20260613_170903/checkpoints/040000/pretrained_model
+[ACTLocalWrapper] state_keys=['joint_pos', 'joint_vel'] expect_dim=18 images=['observation.images.overhead', 'observation.images.wrist'] n_action_steps=1
+
+================ (E1) Teacher-Forcing ================
+幀數=40  整體 mean|pred-rec|=0.0087  EE xy=0.0110
+  [0]    x: 0.0035  (rec 0.395~0.760)
+  [1]    y: 0.0185  (rec -0.831~0.397)
+  [2]    z: 0.0000  (rec 0.040~0.040)
+  [3]   qw: 0.0000  (rec 0.000~0.000)
+  [4]   qx: 0.0126  (rec -0.009~1.000)
+  [5]   qy: 0.0354  (rec -0.499~1.000)
+  [6]   qz: 0.0000  (rec 0.000~0.000)
+  [7] grip: 0.0000  (rec 0.000~0.000)
+
+================ (E2) 逐相機 ablation ================
+  正常        : mean_xy=[0.5649999976158142, -0.03400000184774399]
+  只黑 overhead: |Δ|=0.0380   mean_xy=[0.5410000085830688, -0.07699999958276749]
+  只黑 wrist   : |Δ|=0.1966   mean_xy=[0.6359999775886536, 0.24799999594688416]
+  兩台全黑     : |Δ|=0.2435   mean_xy=[0.6420000195503235, 0.27900001406669617]
+
+  → policy 主要依賴：【wrist】相機
+
+[push] 彙總已寫入 /home/kevin786/Workspace/Project/Isaac_sim/experiments/act_push_failure/results/push_summary.json
+[push] frame 0: wrist mean/std=(115.0, 53.0)  overhead mean/std=(102.1, 39.6)
+[push] frame 20: wrist mean/std=(121.7, 39.1)  overhead mean/std=(108.6, 38.3)
+[push] frame 39: wrist mean/std=(106.9, 51.5)  overhead mean/std=(112.9, 45.0)
+saved to /home/kevin786/Workspace/Project/Isaac_sim/experiments/act_push_failure/results/images

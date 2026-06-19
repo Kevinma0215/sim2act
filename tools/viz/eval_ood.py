@@ -113,7 +113,7 @@ def _binned_sr(y, ok, edges):
     return np.array(cx), np.array(sr), ns
 
 
-def plot(act: dict, orc: dict | None, out: str) -> None:
+def plot(act: dict, orc: dict | None, out: str, oracle_label: str = "SM oracle") -> None:
     try:
         import matplotlib
         matplotlib.use("Agg")
@@ -138,7 +138,7 @@ def plot(act: dict, orc: dict | None, out: str) -> None:
                  ha="center", va="bottom", fontsize=8)
     if o:
         bars_o = ax1.bar(xs + w/2, [o[r]['sr']*100 for r in REGIONS], w,
-                         color="lightgray", label="SM oracle (GT pose)", edgecolor="black", linewidth=0.6)
+                         color="lightgray", label=oracle_label, edgecolor="black", linewidth=0.6)
         for r, b in zip(REGIONS, bars_o):
             ax1.text(b.get_x()+b.get_width()/2, b.get_height()+1.5, f"{o[r]['sr']*100:.0f}%",
                      ha="center", va="bottom", fontsize=8, color="dimgray")
@@ -153,7 +153,7 @@ def plot(act: dict, orc: dict | None, out: str) -> None:
     ax2.plot(cx, sr*100, "-o", color="#1f4e8c", label="ACT", markersize=5)
     if orc:
         ocx, osr, _ = _binned_sr(orc["y"], orc["ok"], edges)
-        ax2.plot(ocx, osr*100, "--s", color="gray", label="SM oracle", markersize=4)
+        ax2.plot(ocx, osr*100, "--s", color="gray", label=oracle_label, markersize=4)
     ax2.axvspan(TRAIN_Y[0], TRAIN_Y[1], color="#3a7d44", alpha=0.12, label="training range")
     ax2.axvline(TRAIN_Y[0], color="#3a7d44", ls=":", lw=1)
     ax2.annotate("← toward wall (y=0)", xy=(SAFE_Y[0], 5), fontsize=8, color="#c0392b")
@@ -192,12 +192,13 @@ def main():
     p.add_argument("act_json", help="ACT 的 eval JSON（含 init_pos）")
     p.add_argument("--oracle", default=None, help="（選用）oracle baseline 的 eval JSON → 算泛化 gap、疊圖")
     p.add_argument("--out", default="_out/eval/img/ood_report_v1.png", help="輸出圖檔路徑")
+    p.add_argument("--oracle_label", default="SM oracle", help="oracle 圖例標籤（如 'SM oracle (noisy pose)' / '(GT pose)'）")
     args = p.parse_args()
 
     act = load(args.act_json)
     orc = load(args.oracle) if args.oracle else None
     print_report(act, orc)
-    plot(act, orc, args.out)
+    plot(act, orc, args.out, oracle_label=args.oracle_label)
 
 
 if __name__ == "__main__":

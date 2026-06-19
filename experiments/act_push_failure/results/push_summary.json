@@ -1,0 +1,38 @@
+{
+  "tag": "push",
+  "repo_id": "franka_push_rl_v1",
+  "episode": 0,
+  "n_frames": 40,
+  "model_path": "/home/kevin786/Workspace/Project/Isaac_sim/_out/act/act_franka_push_rl_v1_run_20260613_170903/checkpoints/last/pretrained_model",
+  "E1_teacher_forcing": {
+    "mean_l1_all": 0.008742369711399078,
+    "mean_l1_ee_xy": 0.01095487643033266,
+    "per_dim_l1": {
+      "x": 0.003455220954492688,
+      "y": 0.01845453307032585,
+      "z": 1.145526784540607e-08,
+      "qw": 0.0,
+      "qx": 0.012632708065211773,
+      "qy": 0.03539648279547691,
+      "qz": 0.0,
+      "grip": 0.0
+    }
+  },
+  "E2_camera_ablation": {
+    "normal_mean_xy": [
+      0.5649999976158142,
+      -0.03400000184774399
+    ],
+    "delta_black_both": 0.24345144629478455,
+    "delta_black_overhead_only": 0.03800540417432785,
+    "delta_black_wrist_only": 0.19663092494010925,
+    "black_both_mean_xy": [
+      0.6417999863624573,
+      0.27869999408721924
+    ],
+    "black_wrist_mean_xy": [
+      0.6359999775886536,
+      0.2476000040769577
+    ]
+  }
+}

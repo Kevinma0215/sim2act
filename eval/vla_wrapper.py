@@ -137,6 +137,7 @@ class ACTLocalWrapper(VLAWrapper):
         device: str = "cuda:0",
         state_keys: tuple[str, ...] = ("joint_pos", "joint_vel"),
         n_action_steps: int | None = None,
+        ablate_camera: str | None = None,
     ):
         from pathlib import Path
 
@@ -149,6 +150,16 @@ class ACTLocalWrapper(VLAWrapper):
 
         self.device = device
         self.state_keys = list(state_keys)
+        # 相容修補：某些 lerobot 版本（如 isaaclab 內的 0.4.4）的 lerobot-train 寫出的 config.json
+        # 缺 top-level "type" → draccus 載入時報 "Expected a dict with a 'type' key"。
+        # 載入前補上（冪等，只動本地 checkpoint；mp 為 HF repo id 時跳過）。
+        _cfg = Path(mp) / "config.json"
+        if _cfg.exists():
+            import json
+            _d = json.loads(_cfg.read_text())
+            if "type" not in _d:
+                _cfg.write_text(json.dumps({"type": "act", **_d}, indent=4))
+                print(f"[ACTLocalWrapper] 修補 config.json 缺的 top-level 'type':'act' → {_cfg}")
         self.policy = ACTPolicy.from_pretrained(mp).to(device).eval()
         # ── B（[[12]] §B）：高頻 replan override（純推論參數，不影響權重）──
         # 預設 n_action_steps=chunk_size=100 ≈ open-loop；降低 → 提高 replan 頻率、更快修正 covariate shift。
@@ -165,9 +176,13 @@ class ACTLocalWrapper(VLAWrapper):
         self.image_keys = list(self.policy.config.image_features)
         self.exp_state_dim = self.policy.config.input_features["observation.state"].shape[0]
         self._name2obs = {"overhead": "rgb_overhead", "wrist": "rgb_wrist"}
+        if ablate_camera not in (None, "overhead", "wrist"):
+            raise ValueError(f"ablate_camera must be None/'overhead'/'wrist', got {ablate_camera!r}")
+        self.ablate_camera = ablate_camera
         print(f"[ACTLocalWrapper] loaded {mp}")
         print(f"[ACTLocalWrapper] state_keys={self.state_keys} expect_dim={self.exp_state_dim} "
-              f"images={self.image_keys} n_action_steps={self._n_action_steps}")
+              f"images={self.image_keys} n_action_steps={self._n_action_steps} "
+              f"ablate_camera={self.ablate_camera}")
 
     def predict_action(self, obs: dict) -> torch.Tensor:
         parts = []
@@ -184,6 +199,8 @@ class ACTLocalWrapper(VLAWrapper):
             img = obs[self._name2obs[name]].to(self.device)
             if img.dim() == 3:
                 img = img.unsqueeze(0)
+            if self.ablate_camera is not None and name == self.ablate_camera:
+                img = torch.zeros_like(img)          # input ablation: blind this camera
             batch[key] = img.float().permute(0, 3, 1, 2) / 255.0
 
         act = self.post(self.policy.select_action(self.pre(batch))).to(self.device).float()
