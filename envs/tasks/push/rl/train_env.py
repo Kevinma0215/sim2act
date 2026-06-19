@@ -15,6 +15,8 @@
 #
 # reward 設計見 push_rl_mdp.py 與 05-rl-push-oracle §6。權重為 v0，Phase 2 再調。
 
+import os
+
 from isaaclab.assets import RigidObjectCfg
 from isaaclab.controllers.differential_ik_cfg import DifferentialIKControllerCfg
 from isaaclab.managers import EventTermCfg as EventTerm
@@ -106,15 +108,22 @@ class PushTermCfg:
     )
 
 
+# box init DR 半徑（公尺）。可用環境變數 PUSH_BOX_DR 覆寫（預設 ±3cm）。
+# train_env / collect_env / eval_env 皆引用同一 PushEventCfg → 一處設定、三處一致。
+# 失效分析結論：±3cm 過窄使 ACT 依賴脆弱的 wrist 相機；建議重收時拉到 ~0.12。
+PUSH_BOX_DR = float(os.environ.get("PUSH_BOX_DR", "0.03"))
+
+
 @configclass
 class PushEventCfg:
     reset_all = EventTerm(func=mdp.reset_scene_to_default, mode="reset")
-    # 收斂 DR（±3cm）：維持 box1/box2 大致共線（呼應 01-strategy §3「收集收斂 DR」）
+    # 收斂 DR：維持 box1/box2 大致共線（呼應 01-strategy §3「收集收斂 DR」）
+    # 半徑由 PUSH_BOX_DR 控制（預設 ±0.03；fix pipeline 用 0.12）
     reset_box1 = EventTerm(
         func=mdp.reset_root_state_uniform,
         mode="reset",
         params={
-            "pose_range": {"x": (-0.03, 0.03), "y": (-0.03, 0.03), "z": (0.0, 0.0)},
+            "pose_range": {"x": (-PUSH_BOX_DR, PUSH_BOX_DR), "y": (-PUSH_BOX_DR, PUSH_BOX_DR), "z": (0.0, 0.0)},
             "velocity_range": {},
             "asset_cfg": SceneEntityCfg("object", body_names="Object"),
         },
@@ -123,7 +132,7 @@ class PushEventCfg:
         func=mdp.reset_root_state_uniform,
         mode="reset",
         params={
-            "pose_range": {"x": (-0.03, 0.03), "y": (-0.03, 0.03), "z": (0.0, 0.0)},
+            "pose_range": {"x": (-PUSH_BOX_DR, PUSH_BOX_DR), "y": (-PUSH_BOX_DR, PUSH_BOX_DR), "z": (0.0, 0.0)},
             "velocity_range": {},
             "asset_cfg": SceneEntityCfg("object2", body_names="Object2"),
         },

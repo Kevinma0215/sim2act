@@ -33,7 +33,7 @@ class VideoRecorder:
         cameras=("overhead_camera", "wrist_camera", "side_camera"),
         labels=("overhead", "wrist", "side"),
         env_id: int = 0,
-        fps: int = 30,
+        fps: int = 50,   # 控制率 50Hz（control_dt=0.02s）；policy.py 會自動由 control_dt 帶入
         out_dir: str = "_out/eval/videos",
         tag: str = "",
         max_episodes: int = 3,

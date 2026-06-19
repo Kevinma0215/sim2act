@@ -101,6 +101,14 @@ class FrankaSensorEnvCfg(FrankaCubeLiftEnvCfg):
         self.scene.overhead_camera = _overhead_camera_cfg(with_depth=True)
         self.scene.wrist_camera = _wrist_camera_cfg()
 
+        # ── 關掉 stock LiftEnvCfg 的 object_pose command debug marker（紅綠藍 frame 軸）─────
+        # 它會在 goal pose + current body(panda_hand=夾爪) 各畫一組座標軸，且因為是場景真 prim
+        # → 被 overhead/wrist 相機一起拍進去，污染「收集資料」與「eval」兩邊的影像。
+        # 只關 debug_vis（保留 command 本身，obs/reward term 仍可引用 object_pose）。
+        cmd = getattr(self.commands, "object_pose", None)
+        if cmd is not None:
+            cmd.debug_vis = False
+
 
 @configclass
 class FrankaBaseEnvCfg(FrankaSensorEnvCfg):
