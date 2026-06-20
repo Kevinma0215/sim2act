@@ -262,7 +262,6 @@ class OpenVLAWrapper(VLAWrapper):
         )
 
     def predict_action(self, obs: dict) -> torch.Tensor:
-        import numpy as np
         import PIL.Image
 
         N      = obs["joint_pos"].shape[0]
@@ -287,7 +286,7 @@ class OpenVLAWrapper(VLAWrapper):
         return actions   # (N, 8)
 
     @staticmethod
-    def _to_isaac_action(raw: "np.ndarray") -> torch.Tensor:
+    def _to_isaac_action(raw: "np.ndarray") -> torch.Tensor:  # noqa: F821  (quoted forward-ref)
         """
         7-dim VLA output → 8-dim Isaac Lab IK-Abs.
 
@@ -333,13 +332,13 @@ class SMOracleWrapper(VLAWrapper):
         place_pos: tuple[float, float, float],
         device: str = "cuda:0",
         oracle_pose: str = "gt",                  # "gt" | "noisy"
-        noise_cfg: "PoseNoiseCfg | None" = None,
+        noise_cfg: "PoseNoiseCfg | None" = None,  # noqa: F821  (quoted forward-ref)
         seed: int | None = 0,
     ):
         if preset.make_sm is None:
             raise ValueError(
-                f"task preset 無 make_sm（push 走 RL 收集，無 SM oracle）→ "
-                f"SMOracleWrapper 目前僅支援 pick_place / barrier"
+                "task preset 無 make_sm（push 走 RL 收集，無 SM oracle）→ "
+                "SMOracleWrapper 目前僅支援 pick_place / barrier"
             )
         from eval.perception.pose_noise import PoseNoiseCfg, sample_episode_offset
 

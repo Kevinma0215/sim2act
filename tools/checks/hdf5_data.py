@@ -23,7 +23,7 @@ with h5py.File(PATH, "r") as f:
         # ── structured obs ────────────────────────────────────────────
         if "obs" in demo:
             obs = demo["obs"]
-            print(f"    obs/")
+            print("    obs/")
             for obs_key in sorted(obs.keys()):
                 item = obs[obs_key]
                 print(f"      {obs_key:<16}: {item.shape}  {item.dtype}")
@@ -56,7 +56,7 @@ with h5py.File(PATH, "r") as f:
                 status = "✅" if np.abs(tq).max() > 1e-3 else "⚠️ 全零"
                 print(f"    joint_torque      : |τ|max={np.abs(tq).max():.3f}  {status}")
         else:
-            print(f"    obs: ❌ 缺少")
+            print("    obs: ❌ 缺少")
 
         # ── states ────────────────────────────────────────────────────
         if "states" in demo:

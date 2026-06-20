@@ -291,7 +291,7 @@ class EvalRunner:
     @staticmethod
     def _print_header():
         print(f"\n{'='*60}")
-        print(f"  VLA Eval Harness — FrankaPickVLA")
+        print("  VLA Eval Harness — FrankaPickVLA")
         print(f"{'='*60}\n")
         print(f"  {'Ep':>4}  {'env':>3}  {'result':>6}  "
               f"{'steps':>6}  {'success':>10}  {'reason'}")

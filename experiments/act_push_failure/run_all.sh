@@ -16,10 +16,17 @@ PROJ="$(cd "$HERE/../.." && pwd)"          # Isaac_sim 專案根
 RES="$HERE/results"
 mkdir -p "$RES/images"
 
+# Resolve an ACT checkpoint by tag: prefer the canonical bootstrap path
+# (_out/act/act_<tag>/...), else the newest timestamped training run.
+resolve_ck() {  # $1 = tag
+  local canon="$PROJ/_out/act/act_$1/checkpoints/last/pretrained_model"
+  if [ -d "$canon" ]; then echo "$canon"; return; fi
+  ls -d "$PROJ"/_out/act/act_"$1"_run_*/checkpoints/last/pretrained_model 2>/dev/null | sort | tail -1
+}
 PUSH_DS="$PROJ/_out/datasets/lerobot/franka_push_rl_v1"
-PUSH_CK="$PROJ/_out/act/act_franka_push_rl_v1_run_20260613_170903/checkpoints/last/pretrained_model"
+PUSH_CK="$(resolve_ck franka_push_rl_v1)"
 BAR_DS="$PROJ/_out/datasets/lerobot/franka_barrier_v1"
-BAR_CK="$PROJ/_out/act/act_franka_barrier_v1_run_20260613_170049/checkpoints/last/pretrained_model"
+BAR_CK="$(resolve_ck franka_barrier_v1)"
 
 echo "######## (E1+E2) PUSH ########"
 python "$HERE/act_camera_ablation.py" --tag push \

@@ -3,7 +3,7 @@
   "repo_id": "franka_push_rl_v1",
   "episode": 0,
   "n_frames": 40,
-  "model_path": "/home/kevin786/Workspace/Project/Isaac_sim/_out/act/act_franka_push_rl_v1_run_20260613_170903/checkpoints/last/pretrained_model",
+  "model_path": "_out/act/act_franka_push_rl_v1/checkpoints/last/pretrained_model",
   "E1_teacher_forcing": {
     "mean_l1_all": 0.008742369711399078,
     "mean_l1_ee_xy": 0.01095487643033266,

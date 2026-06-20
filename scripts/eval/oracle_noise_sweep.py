@@ -8,7 +8,7 @@
 #       每個 σ 重建一個 SMOracleWrapper（新 SM + 新 per-episode 偏移），跑 EvalRunner。
 #
 # 用法：
-#   conda activate isaaclab && cd /home/kevin786/Workspace/Project/Isaac_sim
+#   conda activate isaaclab && cd /path/to/sim2act
 #   python scripts/eval/oracle_noise_sweep.py --task barrier \
 #       --sweep_axis xy --num_rollouts 40 --num_envs 4 --headless --enable_cameras
 #
@@ -150,7 +150,7 @@ def main():
 
     print(f"\n{'='*60}")
     print(f"  Sweep done → {stem}.csv / .json")
-    print(f"  σ(mm) → success:")
+    print("  σ(mm) → success:")
     for r in rows:
         print(f"    {r['sigma_m']*1000:5.1f}  {r['success_rate']:.1%}")
     print(f"{'='*60}\n")

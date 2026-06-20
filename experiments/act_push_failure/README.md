@@ -1,69 +1,79 @@
-# ACT Push 失效分析（可復現實驗包）
+# ACT push failure — a reproducible root-cause analysis
 
-> ACT 在 push 任務「**不推 box1、直接斜前奔 box2/桌角**」的根因分析。
-> 每個推論都對應一份可復現的證據。對照組：同 pipeline 但成功的 barrier 任務。
+> Why the push ACT policy **never touches box-1 and drives diagonally toward box-2 / the table corner**.
+> Every claim below maps to a piece of reproducible evidence. Control group: the *same* pipeline on the
+> barrier task, which succeeds.
 
-## TL;DR 根因
-push policy **學成幾乎只依賴「隨手移動的 wrist 第一人稱相機」、幾乎不用靜態 overhead**。
-肇因是 **box1 init 隨機化只有 ±3cm（過窄）+ demo 短少**。
-closed-loop 時 wrist 視角一偏離 demo 就 OOD → covariate shift 螺旋 → 退回「不靠視覺、奔桌角」的 prior。
-barrier 因 DR 寬（±13/±7cm）、依賴穩健的 overhead，故同 pipeline 卻成功。
+## TL;DR — root cause
 
----
+The push policy learns to rely **almost entirely on the moving, first-person wrist camera and barely uses
+the static overhead camera**. The upstream cause is **box-1 initial randomization of only ±3 cm (too narrow)
+plus short demos**. In closed loop, the moment the wrist view drifts from the demos it is out-of-distribution
+→ a covariate-shift spiral → the policy falls back to a vision-independent "run for the corner" prior.
+Barrier, with wide randomization (±13/±7 cm) and reliance on the robust overhead camera, succeeds under the
+identical pipeline.
 
-## 如何復現
+## How to reproduce
+
 ```bash
-conda activate lerobot           # 需 lerobot 0.5.2（與 eval 同 env）
+conda activate lerobot                          # needs lerobot 0.5.2 (same env as eval)
+bash scripts/bootstrap_assets.sh --minimal      # fetch dataset + checkpoint if not already local
 bash experiments/act_push_failure/run_all.sh
 ```
-產出在 `results/`：
+
+Outputs land in `results/`:
 - `push_replay.log` / `push_summary.json`
-- `barrier_replay.log` / `barrier_summary.json`（對照組）
-- `images/push_{wrist,overhead}_*.png`（訓練影像）
+- `barrier_replay.log` / `barrier_summary.json` (control group)
+- `images/push_{wrist,overhead}_*.png` (training images)
 
-> 純資料集 + checkpoint，**不需啟動 Isaac Sim**，數分鐘可跑完。
+> Pure dataset + checkpoint — **no simulator required**; finishes in a few minutes.
 
----
+## Experiment ↔ inference ↔ evidence
 
-## 實驗 ↔ 推論 ↔ 證據 對照表
+| Experiment | What it does | Evidence (push) | Conclusion |
+|---|---|---|---|
+| **E1 Teacher-forcing** | feed ground-truth demo obs frame-by-frame; compare predicted vs recorded action | EE-xy L1 = **0.011 m**; overall 0.0087 | ✅ pipeline correct, the model *did* learn → rules out version/normalizer mismatch, under-training, mean-collapse |
+| **E2 Per-camera ablation** | black out overhead / wrist separately | black-wrist Δ = **0.197**; black-overhead Δ = **0.038** | push relies **heavily on wrist**; rules out causal confusion (it over-uses vision, not ignores it) |
+| **E2 where it goes** | where the policy drives when a camera fails | black-wrist → EE stalls at **[0.64, 0.25]** (past box-2, toward the corner) | exactly reproduces the failure symptom → "wrist failure ⇒ observed behavior" |
+| **Control: barrier** | same script on the successful barrier task | black-overhead Δ = **0.089**; black-wrist Δ = **0.027** | barrier relies on the **robust overhead** → explains why barrier succeeds and push fails |
+| **E3 dump images** | dump training wrist/overhead frames | wrist frames are non-black, genuine first-person view | training images are fine; the wrist view moves with the EE → fragile viewpoint |
 
-| 實驗 | 做什麼 | 證據（push） | 排除/支持的結論 |
-|------|--------|-------------|----------------|
-| **E1 Teacher-forcing** | 逐幀餵 demo 真值 obs → 比 pred vs 記錄 action | EE xy L1 = **0.011 m**、整體 0.0087 | ✅ pipeline 正確、模型有學會 → 排除 **版本/normalizer 不一致、欠訓、mean-collapse** |
-| **E2 逐相機 ablation** | 分別塗黑 overhead / wrist | 黑 wrist Δ=**0.197**；黑 overhead Δ=**0.038** | push **重度依賴 wrist**；排除 **causal confusion（忽略影像）**（反而過度依賴影像）|
-| **E2 黑影像走向** | 看影像失效時 policy 往哪 | 黑 wrist → EE 停在 **[0.64, 0.25]**（越過 box2 奔桌角）| 完美**複製失敗症狀** → 證明「wrist 失效 ⇒ 觀察到的行為」 |
-| **對照組 barrier** | 同腳本跑成功的 barrier | 黑 overhead Δ=**0.090**；黑 wrist Δ=**0.027** | barrier 依賴**穩健 overhead** → 解釋為何 barrier 成功、push 失敗 |
-| **E3 dump 影像** | dump 訓練 wrist/overhead | wrist mean≈115（非黑）、為第一人稱視角 | 訓練影像正常；wrist 隨 EE 移動 → 視角脆弱 |
+### Key numbers side by side (push vs barrier)
 
-### 關鍵數字並排（push vs barrier）
-| | 黑 overhead Δ | 黑 wrist Δ | 主要依賴 | eval 結果 |
+| | black-overhead Δ | black-wrist Δ | primary reliance | eval result |
 |---|:---:|:---:|---|:---:|
-| **push** | 0.038 | **0.197** | wrist（脆弱） | ❌ |
-| **barrier** | **0.090** | 0.027 | overhead（穩健） | ✅ |
+| **push** | 0.038 | **0.197** | wrist (fragile) | ❌ |
+| **barrier** | **0.089** | 0.027 | overhead (robust) | ✅ |
 
----
+## Why push leans on wrist while barrier leans on overhead (identical camera config)
 
-## 為什麼 push 押 wrist、barrier 押 overhead（相機 config 完全相同）
-| 因素 | push | barrier |
-|------|------|---------|
-| box init DR | **±3cm**（`envs/tasks/push/rl/train_env.py::PushEventCfg.reset_box1`）| **±13/±7cm**（`envs/tasks/barrier/collect_env.py::BARRIER_INIT_POSE_RANGE`）|
-| demo 長度 × 數量 | ~40 frame × 50 | ~287 frame |
-| 任務性質 | 低高度接觸推桿（wrist 貼近物體、與動作高度相關）| pick-place（overhead 看全局）|
+| Factor | push | barrier |
+|---|---|---|
+| box init DR | **±3 cm** (`envs/tasks/push/rl/train_env.py`) | **±13/±7 cm** (`envs/tasks/barrier/collect_env.py`) |
+| demo length × count | ~40 frames × 50 | ~287 frames |
+| task nature | low-contact push (wrist near the object, strongly action-correlated) | pick-place (overhead sees the whole workspace) |
 
-DR 太窄 → 靜態 overhead 視野在所有 demo 幾乎不變、無區辨力 → policy 改抓「會隨動作變化」的 wrist 當捷徑。
+Too-narrow DR → the static overhead view barely changes across demos → no discriminative signal → the policy
+latches onto the wrist camera (which *does* change with the action) as a shortcut.
 
----
+## Potential fixes (by ROI)
 
-## 潛在解決方法（按 ROI）
-1. **加大 push 收集 DR**：`PushEventCfg.reset_box1/reset_box2` 的 `pose_range` ±3cm → **±10~13cm**（對齊 barrier），用 RL expert 重收 demo（成本低）再重訓。
-   → 已包成一鍵 pipeline：**`scripts/fix_push_widen_dr.sh`**（DR 由 `PUSH_BOX_DR` 環境變數控制；train/collect/eval 一致）。
-   先 `SPEEDRUN=1` 驗整條通，再跑完整版。跑完用本資料夾的 `act_camera_ablation.py` 驗證相機依賴是否反轉。
-2. **只留 overhead、拿掉 wrist** 重訓一版做快速驗證（若可跑 → 100% 坐實 wrist 依賴診斷）。
-3. 收更多、更長 demo；wrist 影像增強（crop/color jitter）。
-4. DAgger / 收集時加 action noise → 覆蓋偏離軌跡的 wrist 視角，直接對治 covariate shift。
+1. **Widen push-collection DR**: raise the box init `pose_range` from ±3 cm to **±10–13 cm** (aligning with
+   barrier), re-collect demos with the RL expert (cheap), and retrain. Packaged as one command —
+   **[`scripts/fix_push_widen_dr.sh`](../../scripts/fix_push_widen_dr.sh)** (DR via the `PUSH_BOX_DR` env var;
+   train / collect / eval stay consistent). Validate by re-running `act_camera_ablation.py` and checking that
+   the camera reliance flips.
+2. **Force the robust view**: retrain overhead-only (drop wrist) as a fast confirmation of the diagnosis.
+3. Collect more / longer demos; augment the wrist image (crop / color jitter).
+4. **DAgger / action-noise during collection** → cover off-trajectory wrist views, directly attacking the
+   covariate shift.
 
-## 檔案
-- `act_camera_ablation.py` — 主診斷（E1 teacher-forcing + E2 逐相機 ablation），輸出 JSON。
-- `dump_obs_images.py` — dump 訓練影像（E3）。
-- `run_all.sh` — 一鍵復現 push + barrier + 影像。
-- `results/` — 證據（log / json / png）。
+## Files
+
+- `act_camera_ablation.py` — the main diagnostic (E1 teacher-forcing + E2 per-camera ablation); writes JSON.
+- `dump_obs_images.py` — dump training images (E3).
+- `run_all.sh` — one-command reproduction (push + barrier control + images).
+- `results/` — the evidence (logs / JSON / PNGs).
+
+> A narrative write-up of this analysis (with the before→after fix) lives in
+> [`docs/case-study-push.md`](../../docs/case-study-push.md).

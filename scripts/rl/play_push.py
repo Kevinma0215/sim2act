@@ -36,7 +36,6 @@ from rsl_rl.runners import OnPolicyRunner
 from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper, handle_deprecated_rsl_rl_cfg
 
 from envs.tasks.push.rl.ppo_cfg import PushPPORunnerCfg
-import envs.tasks.push.rl.mdp as pmdp
 
 
 def _latest_checkpoint() -> str:

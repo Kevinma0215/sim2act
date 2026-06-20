@@ -136,7 +136,7 @@ from eval.eval_runner import EvalRunner
 from envs.tasks.task_presets import get_preset   # per-task eval 場景 + 成功規格（單一事實來源）
 
 
-def _make_policy(args, preset=None, dt=None, num_envs=None, place_pos=None) -> "VLAWrapper":
+def _make_policy(args, preset=None, dt=None, num_envs=None, place_pos=None) -> "VLAWrapper":  # noqa: F821
     if args.policy == "dummy":
         return DummyVLAWrapper(device=args.device)
 
