@@ -1,0 +1,28 @@
+cff-version: 1.2.0
+message: "If you use sim2act in your work, please cite it."
+title: "sim2act: a VLA simulation data engine"
+abstract: >-
+  An end-to-end NVIDIA Isaac Lab pipeline for collecting multimodal Franka manipulation
+  demonstrations (a Warp state-machine oracle and a PPO RL teacher), converting them to the
+  LeRobot v3.0 format, training Action Chunking Transformer (ACT) policies, and evaluating them
+  closed-loop — together with a reproducible, simulator-free failure-analysis case study of a
+  camera-reliance shortcut in an imitation policy.
+type: software
+authors:
+  - family-names: Ma
+    given-names: Kevin
+license: Apache-2.0
+repository-code: "https://github.com/Kevinma0215/sim2act"
+url: "https://github.com/Kevinma0215/sim2act"
+version: "0.1.0"
+date-released: "2026-06-19"
+keywords:
+  - vision-language-action
+  - imitation-learning
+  - robot-learning
+  - action-chunking-transformer
+  - isaac-lab
+  - lerobot
+  - sim-to-real
+  - domain-randomization
+  - covariate-shift
