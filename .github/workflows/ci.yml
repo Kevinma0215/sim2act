@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  lint:
+    name: ruff (lint)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install ruff
+      - run: ruff check .
+
+  reproduce-analysis:
+    name: no-sim failure analysis (reproducibility smoke)
+    runs-on: ubuntu-latest
+    # ACT inference on a CPU runner is heavy; run on demand rather than on every push.
+    if: github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install (lerobot + hub extras)
+        run: pip install -e ".[lerobot,hub]" "lerobot==0.5.2"
+      - name: Fetch minimal assets from the Hugging Face Hub
+        run: bash scripts/bootstrap_assets.sh --minimal
+      - name: Reproduce the analysis (no simulator)
+        run: bash experiments/act_push_failure/run_all.sh
+      - name: Assert the wrist-shortcut diagnostic holds
+        run: |
+          python - <<'PY'
+          import json
+          s = json.load(open("experiments/act_push_failure/results/push_summary.json"))
+          a = s["E2_camera_ablation"]
+          wrist, overhead = a["delta_black_wrist_only"], a["delta_black_overhead_only"]
+          print(f"black-wrist Δ={wrist:.3f}  black-overhead Δ={overhead:.3f}")
+          assert wrist > overhead, "expected push to rely on the wrist camera (wrist Δ > overhead Δ)"
+          print("OK: push policy is wrist-reliant, as diagnosed.")
+          PY

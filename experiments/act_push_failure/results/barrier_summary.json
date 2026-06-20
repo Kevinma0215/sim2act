@@ -3,7 +3,7 @@
   "repo_id": "franka_barrier_v1",
   "episode": 0,
   "n_frames": 287,
-  "model_path": "/home/kevin786/Workspace/Project/Isaac_sim/_out/act/act_franka_barrier_v1_run_20260613_170049/checkpoints/last/pretrained_model",
+  "model_path": "_out/act/act_franka_barrier_v1/checkpoints/last/pretrained_model",
   "E1_teacher_forcing": {
     "mean_l1_all": 0.006865891627967358,
     "mean_l1_ee_xy": 0.006371738389134407,

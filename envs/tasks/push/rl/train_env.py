@@ -36,7 +36,6 @@ from isaaclab_tasks.manager_based.manipulation.lift.config.franka.ik_abs_env_cfg
 )
 
 from envs.tasks.push.rl.action import PlanarPushActionCfg
-from envs.tasks.push import PUSH_CORNER
 import envs.tasks.push.rl.mdp as pmdp
 
 

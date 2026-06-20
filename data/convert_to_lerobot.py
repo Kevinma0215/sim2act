@@ -245,7 +245,7 @@ def convert(
     # ── 結束：寫入 per-episode stats，關閉 writer ────────────────────────────
     dataset.finalize()   # v3.0：取代舊的 consolidate(run_compute_stats=True)
 
-    print(f"\n[convert] 完成！")
+    print("\n[convert] 完成！")
     print(f"  Episodes : {n_episodes}")
     print(f"  Output   : {output_dir}")
 

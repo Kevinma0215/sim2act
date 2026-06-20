@@ -34,7 +34,7 @@ line-length = 120
 target-version = "py310"
 
 [tool.ruff.lint]
-# Light but real: catch genuine bugs (F) and obvious style (E/W) without churning research code.
-# E501 (line too long) is off — docstrings carry ASCII diagrams and CJK comments.
-select = ["E", "F", "W"]
-ignore = ["E501"]
+# Light but real: catch genuine bugs (pyflakes F) and syntax errors (E9) without
+# reformatting research code or churning on whitespace/line-length.
+select = ["E9", "F"]
+ignore = []

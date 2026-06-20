@@ -6,7 +6,7 @@
 # Usage:
 #   python tools/viz/push_camera_sensitivity.py --model_path <ckpt>/pretrained_model \
 #       --hdf5 _out/datasets/franka_push_rl_demos_clean/dataset.hdf5 --out <png>
-import argparse, glob
+import argparse
 import numpy as np
 import torch
 

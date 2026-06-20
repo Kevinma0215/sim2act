@@ -175,7 +175,7 @@ def main():
     # ── 完成 ──────────────────────────────────────────────────────────────────
     total_recorded = env.unwrapped.recorder_manager.exported_successful_episode_count
     print(f"\n{'='*55}")
-    print(f"[collect_demos] 完成！")
+    print("[collect_demos] 完成！")
     print(f"  成功 demo: {total_recorded}")
     print(f"  總 episodes: {n_episodes}")
     print(f"  成功率: {total_recorded / max(n_episodes, 1):.1%}")

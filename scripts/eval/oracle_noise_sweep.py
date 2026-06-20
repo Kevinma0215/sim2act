@@ -150,7 +150,7 @@ def main():
 
     print(f"\n{'='*60}")
     print(f"  Sweep done → {stem}.csv / .json")
-    print(f"  σ(mm) → success:")
+    print("  σ(mm) → success:")
     for r in rows:
         print(f"    {r['sigma_m']*1000:5.1f}  {r['success_rate']:.1%}")
     print(f"{'='*60}\n")
