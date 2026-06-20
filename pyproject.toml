@@ -3,25 +3,38 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "isaac-sim-corvinus"
+name = "sim2act"
 version = "0.1.0"
-description = "Franka pick / push / barrier VLA demo-collection + eval pipeline on Isaac Lab"
+description = "sim2act — a VLA simulation data engine: Franka pick / push / barrier demo collection, LeRobot v3.0 conversion, ACT training + closed-loop eval on Isaac Lab"
 requires-python = ">=3.10"
-# 註：isaaclab / isaacsim / warp / torch 由 Isaac Lab 環境提供，不在此宣告。
-# 以下為純資料管線（在 isaaclab python 內）會用到的輕量相依。
+# Note: isaaclab / isaacsim / warp / torch are provided by the Isaac Lab environment and are
+# intentionally NOT declared here. Below are the lightweight deps the pure data pipeline needs
+# (importable from inside the isaaclab python).
 dependencies = [
     "h5py",
     "numpy",
 ]
 
 [project.optional-dependencies]
-# LeRobot v3.0 轉換（通常在獨立的 lerobot conda env 執行）
+# LeRobot v3.0 conversion + ACT training (usually run in a separate `lerobot` conda env).
 lerobot = ["pandas", "pyarrow", "imageio[ffmpeg]"]
-# 點雲視覺化工具
+# Point-cloud visualization tooling.
 viz = ["open3d"]
+# Asset bootstrap (download datasets/checkpoints from the Hugging Face Hub).
+hub = ["huggingface_hub"]
 
 [tool.setuptools.packages.find]
-# 自動探索（含子套件 envs.base / envs.tasks.push.rl / envs.scenes ...）。
-# 安裝後 `from envs...` / `from eval...` 等不再需要 sys.path hack；
-# 之後新增 task 子資料夾會被自動收錄，不必再手動維護清單。
-include = ["envs*", "controllers*", "eval*", "data*", "experimental*"]
+# Auto-discover (incl. sub-packages envs.base / envs.tasks.push.rl / envs.scenes ...).
+# After `pip install -e .`, `from envs...` / `from eval...` no longer need a sys.path hack;
+# new task sub-folders are picked up automatically — no manual list to maintain.
+include = ["envs*", "controllers*", "eval*", "data*"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+# Light but real: catch genuine bugs (F) and obvious style (E/W) without churning research code.
+# E501 (line too long) is off — docstrings carry ASCII diagrams and CJK comments.
+select = ["E", "F", "W"]
+ignore = ["E501"]

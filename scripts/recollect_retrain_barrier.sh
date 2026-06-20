@@ -25,7 +25,7 @@
 # ──────────────────────────────────────────────────────────────────────────────
 set -euo pipefail
 
-REPO="/home/kevin786/Workspace/Project/Isaac_sim"
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"   # repo root (this script lives in scripts/)
 cd "$REPO"
 
 TAG="${TAG:-franka_barrier_v2}"

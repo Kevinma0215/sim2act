@@ -23,7 +23,7 @@
 # ──────────────────────────────────────────────────────────────────────────────
 set -euo pipefail
 
-REPO="/home/kevin786/Workspace/Project/Isaac_sim"
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"   # repo root (this script lives in scripts/eval/)
 cd "$REPO"
 
 CKPT="${1:-${CKPT:-}}"
